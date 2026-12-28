@@ -48,9 +48,13 @@ async function ponte(acao, extra = {}) {
   const r = await fetch(PONTE_URL, { method: 'POST', body: JSON.stringify({ codigo: localStorage.getItem('central-codigo') || '', acao, ...extra }) });
   const j = await r.json(); if (!j.ok) throw new Error(j.erro || 'A ponte não respondeu.'); return j;
 }
+async function carregarEntrada() {
+  try { est.entrada = (await ponte('entrada')).entrada; est.erroEntrada = ''; } catch (x) { est.erroEntrada = x.message; }
+  desenhar();
+}
 async function carregarPonte() {
   if (!PONTE_URL && !window.PONTE_TESTE) { est.erroPonte = 'desligada'; return desenhar(); }
-  try { est.ponte = await ponte('painel'); est.erroPonte = ''; }
+  try { est.ponte = await ponte('painel'); est.erroPonte = ''; carregarEntrada(); }
   catch (x) { est.erroPonte = x.message; }
   desenhar();
 }
@@ -105,14 +109,46 @@ function demandas() {
   return l;
 }
 
+/* ---------- entrada: números, áreas e metas ---------- */
+const ICONES = {
+  marca: ['Marca', '<path d="M12 3c0 5 4 9 9 9-5 0-9 4-9 9 0-5-4-9-9-9 5 0 9-4 9-9Z"/>'], video: ['Vídeo', '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.500 5-3v9l-5-3"/>'],
+  lancar: ['Lançar', '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4Z"/>'], dinheiro: ['Dinheiro', '<circle cx="12" cy="12" r="9"/><path d="M14.800 9.400c-.6-.9-1.600-1.300-2.800-1.300-1.700 0-2.800.8-2.800 2s1 1.600 2.800 1.900 2.800.8 2.800 2-1.100 2-2.800 2c-1.200 0-2.200-.4-2.800-1.300M12 6.500v11"/>'],
+  crescer: ['Crescer', '<path d="m4 17 6-6 4 4 6-8M15 7h5v5"/>'], livro: ['Estudo', '<path d="M12 6c-2-1.500-5-2-9-2v14c4 0 7 .5 9 2 2-1.500 5-2 9-2V4c-4 0-7 .5-9 2Zm0 0v14"/>'],
+  tempo: ['Tempo', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'], casa: ['Casa', '<path d="m4 11 8-7 8 7v9h-5v-6H9v6H4Z"/>'],
+  viagem: ['Viagem', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.500 3 3.500 15 0 18M12 3c-3.500 3-3.500 15 0 18"/>'], amor: ['Vida', '<path d="M12 20S3.500 15 3.500 8.800A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.400C20.500 15 12 20 12 20Z"/>'],
+};
+const icone = (k) => `<svg class="icm" viewBox="0 0 24 24" aria-hidden="true">${(ICONES[k] || ICONES.marca)[1]}</svg>`;
+function saudacao() { const h = new Date().getHours(); return `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Mari`; }
+const hojeExtenso = () => { const d = new Date(); return `${['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][d.getDay()]}, ${d.getDate()} de ${MES[d.getMonth()]}`; };
+const mesLongo = (m) => { const i = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'].indexOf(String(m).slice(0, 3)); return i < 0 ? '' : MES[i]; };
+function tMeta(m) { return `<section class="me"><span class="mi">${icone(m.icone)}</span><b>${e(m.frase)}</b><small>${[e(m.andamento), m.prazo ? 'até ' + dm(m.prazo) + '/' + m.prazo.slice(0, 4) : ''].filter(Boolean).join(' · ')}</small><div class="barra" role="img" aria-label="${e(m.pct)}% feito"><i style="width:${Number(m.pct) || 0}%"></i></div><button class="lk" data-meta="${e(m.id)}">Editar</button></section>`; }
+function tEntrada() {
+  const x = est.entrada, n = x?.numeros || {}, esp = est.erroEntrada ? 'n/d' : '…', v = (a) => (x ? (a === '' || a === null || a === undefined ? 'n/d' : e(a)) : esp);
+  const num = (t, a, s) => `<div><span>${t}</span><strong>${a}</strong><small>${s}</small></div>`;
+  const falta = CLIENTES.flatMap((c) => postsDe(c.id)).filter((p) => naSemana(p) && p.status !== 'aprovado').length;
+  const area = (t, s, u) => { const f = u && u[0] !== '#'; return u ? `<a href="${e(u)}" ${f ? 'target="_blank" rel="noopener"' : ''}><b>${t}${f ? ' ↗' : ''}</b><span>${s}</span></a>` : `<div><b>${t}</b><span>${s}</span></div>`; };
+  const L = x?.links || {}, qt = (q, um, varios, zero) => (x ? (q === null ? 'n/d' : q ? pl(q, um, varios) : zero) : esp);
+  return `<div class="ent"><div class="marca"><i class="logo">${ESTRELA}</i>StudioLuz</div><header class="top"><div><h1>${saudacao()}</h1><p class="sub">${hojeExtenso()}</p></div></header>
+  ${est.erroEntrada ? `<p class="aviso" role="status">Não consegui ler os números: ${e(est.erroEntrada)} <button class="lk" data-a="recarregar">Tentar de novo</button></p>` : ''}
+  <section class="num" aria-label="Números da empresa">${num('Valor da sua hora', x && !n.hora ? 'A definir' : v(n.hora), x && !n.hora ? 'falta aprovar a conta' : 'mínimo para cobrar')}${num('Faturamento do último mês', v(n.faturado), mesLongo(n.faturadoMes))}${num('Previsto para o mês que vem', v(n.previsto), 'só o que está combinado')}${num('Clientes ativos', v(n.clientes), 'segundo o CRM')}</section>
+  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo nos próximos 8 dias', 'prazos nos próximos 8 dias', 'Sem prazo nos próximos 8 dias'), seguro(L.gestao))}${area('Minha trilha', 'Em preparo', '')}${area('Financeiro', 'Abre a planilha', seguro(L.financeiro))}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), seguro(L.crm))}</nav>
+  <div class="cab"><h2>Minhas metas</h2></div><div class="mur">${(x?.metas || []).map(tMeta).join('')}<button class="me nova" data-meta="nova" ${x ? '' : 'disabled'}><span class="mi">+</span><b>Nova meta</b><small>Uma frase, um ícone e um prazo</small></button></div></div>`;
+}
+function tFormMeta() {
+  const m = est.meta, op = (k) => `<label class="oi" title="${ICONES[k][0]}"><input type="radio" name="icone" value="${k}" ${k === (m.icone || 'marca') ? 'checked' : ''}>${icone(k)}<span>${ICONES[k][0]}</span></label>`;
+  return `<div class="veu" data-a="fecharMeta"></div><form class="gav fm" id="fmeta" role="dialog" aria-modal="true" aria-label="Meta"><h1>${m.id ? 'Editar meta' : 'Nova meta'}</h1><div class="rol">
+  <label for="mf">Minha meta</label><input id="mf" name="frase" maxlength="120" required value="${e(m.frase)}"><label for="ma">Como está agora</label><input id="ma" name="andamento" maxlength="120" placeholder="Exemplo: 2 de 4 etapas" value="${e(m.andamento)}">
+  <label for="mp">Quanto já foi feito (%)</label><input id="mp" name="pct" type="number" min="0" max="100" value="${e(m.pct || 0)}"><label for="md">Prazo</label><input id="md" name="prazo" type="date" value="${e(m.prazo)}"><fieldset><legend>Ícone</legend>${Object.keys(ICONES).map(op).join('')}</fieldset></div>
+  <p class="aviso" role="status"></p><div class="pe"><button class="bt">Salvar</button>${m.id ? '<button type="button" class="bt s" data-a="retirarMeta">Retirar</button>' : ''}<button type="button" class="bt s" data-a="fecharMeta">Cancelar</button></div></form>`;
+}
+
 /* ---------- telas ---------- */
 const btIdeia = (x) => (x.recado && est.ponte ? `<button class="bt p" data-recado="${e(x.recado)}" data-cli="${x.c.id}" ${est.ocupada === x.recado ? 'disabled' : ''}>${est.ocupada === x.recado ? 'Salvando…' : 'Virar ideia'}</button>` : '');
 const linha = (x) => `<li class="li">${avatar(x.c)}<div><b>${e(x.nome || x.c.nome)}: ${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' ? 'u' : 'l'}">${x.q}</span>` : ''}${btIdeia(x)}<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a></li>`;
 function tInicio() {
   const pend = pendencias(), sem = CLIENTES.flatMap((c) => postsDe(c.id).filter(naSemana).map((p) => ({ c, p }))), falta = sem.filter((x) => x.p.status !== 'aprovado').length;
-  const h = new Date().getHours(), d = new Date();
   const frase = carregando() ? 'Buscando os apps…' : falta ? `${pl(falta, 'post', 'posts')} nos próximos 7 dias ainda sem aprovação.` : 'Tudo aprovado nos próximos 7 dias.';
-  return `<header class="top"><div><h1>${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Mari</h1><p class="sub">${['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][d.getDay()]}, ${d.getDate()} de ${MES[d.getMonth()]}. ${frase}</p></div>${botaoTrello()}</header>
+  return `<header class="top"><div><h1>Social Media</h1><p class="sub">${hojeExtenso()}. ${frase}</p></div>${botaoTrello()}</header>
   <nav class="cli" aria-label="Clientes">${CLIENTES.map((c) => {
     const x = est.dados[c.id], n = postsDe(c.id).filter((p) => naSemana(p) && p.status !== 'aprovado').length, sd = postsDe(c.id).filter((p) => !p.data).length;
     const leg = !c.repo ? c.aviso : !x ? 'carregando' : x.erro ? 'não carregou' : n ? pl(n, 'a aprovar', 'a aprovar') : sd ? sd + ' sem data' : 'em dia';
@@ -204,9 +240,11 @@ function tEntrar() { return `<form class="entra"><i class="logo">${ESTRELA}</i><
 function desenhar() {
   if (est.erroPonte === 'codigo') { $app.innerHTML = tEntrar(); document.getElementById('cod').focus(); return; }
   const m = location.hash.match(/^#cliente\/(\w+)(?:\/(\w+))?/), c = m && cli(m[1]);
-  if (est.editando && document.querySelector('[data-es]')) return; /* não apaga o que ela está escrevendo */
+  if ((est.editando && document.querySelector('[data-es]')) || (est.meta && document.getElementById('fmeta'))) return; /* não apaga o que ela está escrevendo */
   const rol = document.querySelector('.rol')?.scrollTop || 0, abertos = [...document.querySelectorAll('.gav details[open]')].map((d) => d.closest('.li').querySelector('input').dataset.k);
-  $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>Central</a><a class="nav ${c ? '' : 'on'}" href="#">Início</a>${CLIENTES.map((x) => `<a class="nav ${c === x ? 'on' : ''}" href="#cliente/${x.id}">${e(x.nome)}</a>`).join('')}</aside><main>${c ? '<a class="volta" href="#">← Início</a>' + tCliente(c, m[2] || '') : tInicio()}</main></div>${est.gaveta ? tGaveta() : ''}${est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''}`;
+  const social = location.hash === '#social';
+  if (!c && !social) { $app.innerHTML = tEntrada() + (est.meta ? tFormMeta() : '') + (est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''); document.body.classList.toggle('trava', !!est.meta); return; }
+  $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>StudioLuz</a><a class="nav ${c ? '' : 'on'}" href="#social">Social Media</a>${CLIENTES.map((x) => `<a class="nav ${c === x ? 'on' : ''}" href="#cliente/${x.id}">${e(x.nome)}</a>`).join('')}</aside><main>${c ? '<a class="volta" href="#social">← Social Media</a>' + tCliente(c, m[2] || '') : '<a class="volta" href="#">← Entrada</a>' + tInicio()}</main></div>${est.gaveta ? tGaveta() : ''}${est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''}`;
   document.body.classList.toggle('trava', est.gaveta);
   if (est.gaveta) { document.querySelector('.rol').scrollTop = rol; abertos.forEach((k) => { const i = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (i) i.closest('.li').querySelector('details').open = true; }); }
 }
@@ -231,6 +269,13 @@ async function decidir(id, situacao) {
   let t; try { est.ponte.ideias = (await ponte('ideia', { id, situacao, nome: cli(i.cliente).nome })).ideias; t = { aprovada: 'Aprovada. O cartão está em Próximas Demandas.', descartada: 'Descartada. Dá para trazer de volta na aba Ideias.', nova: 'A ideia voltou para aprovar.' }[situacao]; } catch (x) { t = 'Não deu certo: ' + x.message; }
   est.ocupada = ''; notar(t);
 }
+function abrirMeta(id) { est.meta = id === 'nova' ? {} : { ...est.entrada.metas.find((m) => m.id === id) }; desenhar(); document.getElementById('mf').focus(); }
+function fecharMeta() { est.meta = null; document.getElementById('fmeta')?.remove(); desenhar(); }
+async function salvarMeta(situacao) {
+  const f = document.getElementById('fmeta'), d = Object.fromEntries(new FormData(f)), bs = f.querySelectorAll('.pe button'); bs.forEach((b) => { b.disabled = true; }); f.querySelector('.aviso').textContent = 'Salvando…';
+  try { est.entrada.metas = (await ponte('meta', { ...d, id: est.meta.id, situacao })).metas; fecharMeta(); notar(situacao === 'retirada' ? 'Meta retirada. Ela continua guardada na planilha.' : 'Meta salva.'); }
+  catch (x) { bs.forEach((b) => { b.disabled = false; }); f.querySelector('.aviso').textContent = 'Não salvou: ' + x.message; }
+}
 async function virarIdeia(uid, id) {
   const c = cli(id), r = est.dados[id].recados.find((x) => x.uid === uid); est.ocupada = uid; desenhar();
   let t; try { const j = await ponte('virarIdeia', { uid, cliente: id, texto: r.texto, link: urlApp(c) }); est.ponte.ideias = j.ideias; est.ponte.enviados = j.enviados; t = `Virou ideia. Está em ${c.nome}, na aba Ideias.`; } catch (x) { t = 'Não deu certo: ' + x.message; }
@@ -245,19 +290,20 @@ function pararEdicao() { est.editando = ''; document.querySelectorAll('[data-es]
 async function copiar(b) { try { await navigator.clipboard.writeText(b.dataset.copia); notar('Link copiado.'); } catch { prompt('Copie o link:', b.dataset.copia); } }
 const fechar = () => { est.gaveta = false; est.aviso = ''; desenhar(); };
 $app.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado]'); if (!b || b.disabled) return;
+  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado],[data-meta]'); if (!b || b.disabled) return;
   if (b.dataset.ja) return jaEsta(b.dataset.ja);
   if (b.dataset.copia) return copiar(b);
+  if (b.dataset.meta) return abrirMeta(b.dataset.meta);
   if (b.dataset.recado) return est.ocupada ? null : virarIdeia(b.dataset.recado, b.dataset.cli);
   if (b.dataset.ideia) return est.ocupada ? null : decidir(b.dataset.ideia, b.dataset.sit);
-  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
+  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, fecharMeta, retirarMeta: () => salvarMeta('retirada'), recarregar: carregarEntrada, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
 });
 $app.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset.k) { est.marcados[t.checked ? 'add' : 'delete'](t.dataset.k); desenhar(); document.querySelector(`[data-k="${CSS.escape(t.dataset.k)}"]`).focus(); }
   if (t.name === 'lista') { est.lista = t.value; desenhar(); }
 });
-$app.addEventListener('submit', (ev) => { ev.preventDefault(); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
-addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && est.gaveta && !est.enviando) fechar(); });
-addEventListener('hashchange', () => { scrollTo(0, 0); if (est.editando) pararEdicao(); else desenhar(); });
+$app.addEventListener('submit', (ev) => { ev.preventDefault(); if (ev.target.id === 'fmeta') return salvarMeta('ativa'); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
+addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (est.meta) fecharMeta(); else if (est.gaveta && !est.enviando) fechar(); });
+addEventListener('hashchange', () => { scrollTo(0, 0); if (est.meta) fecharMeta(); if (est.editando) pararEdicao(); else desenhar(); });
 desenhar(); carregarPonte(); CLIENTES.forEach(carregarCliente);
