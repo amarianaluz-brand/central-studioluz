@@ -87,7 +87,7 @@ function pendencias(so) {
       else if (n && p.pedidos.some((a) => a.tipo === 'opcao')) l.push({ c, d: p.data || '9', t: `Escolha em "${p.titulo}"`, s: resumo(p.pedidos.filter((a) => a.tipo === 'opcao').at(-1)), q: quando(p.data), href: urlApp(c) });
     }
     if (longe.length) l.push({ c, d: '8', t: `${pl(longe.reduce((s, p) => s + p.pedidos.length, 0), 'pedido', 'pedidos')} em ${pl(longe.length, 'post', 'posts')} mais à frente`, s: longe.slice(0, 2).map((p) => p.titulo).join(', ') + (longe.length > 2 ? '…' : ''), q: '', href: '#cliente/' + c.id });
-    for (const r of (est.dados[c.id]?.recados || []).filter((r) => !tratado(r.uid))) l.push({ c, d: '7' + (r.carimbo || ''), t: `Recado de ${r.autor || 'cliente'}`, s: resumo(r), q: '', href: urlApp(c) });
+    for (const r of (est.dados[c.id]?.recados || []).filter((r) => !tratado(r.uid))) l.push({ c, d: '7' + (r.carimbo || ''), t: `Recado de ${r.autor || 'cliente'}`, s: resumo(r), q: '', href: urlApp(c), recado: r.uid });
   }
   return l.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
@@ -106,7 +106,8 @@ function demandas() {
 }
 
 /* ---------- telas ---------- */
-const linha = (x) => `<li class="li">${avatar(x.c)}<div><b>${e(x.nome || x.c.nome)}: ${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' ? 'u' : 'l'}">${x.q}</span>` : ''}<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a></li>`;
+const btIdeia = (x) => (x.recado && est.ponte ? `<button class="bt p" data-recado="${e(x.recado)}" data-cli="${x.c.id}" ${est.ocupada === x.recado ? 'disabled' : ''}>${est.ocupada === x.recado ? 'Salvando…' : 'Virar ideia'}</button>` : '');
+const linha = (x) => `<li class="li">${avatar(x.c)}<div><b>${e(x.nome || x.c.nome)}: ${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' ? 'u' : 'l'}">${x.q}</span>` : ''}${btIdeia(x)}<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a></li>`;
 function tInicio() {
   const pend = pendencias(), sem = CLIENTES.flatMap((c) => postsDe(c.id).filter(naSemana).map((p) => ({ c, p }))), falta = sem.filter((x) => x.p.status !== 'aprovado').length;
   const h = new Date().getHours(), d = new Date();
@@ -139,7 +140,7 @@ function tCliente(c, aba) {
   <nav class="tabs" aria-label="Partes do painel">${ABAS.map(([k, n]) => `<a href="#cliente/${c.id}${k ? '/' + k : ''}" ${k === aba ? 'class="on" aria-current="page"' : ''}>${n}${k === 'ideias' && ideiasDe(c.id, 'nova').length ? ` (${ideiasDe(c.id, 'nova').length})` : ''}</a>`).join('')}</nav>
   ${aba === 'resultados' ? tResultados(c) : aba === 'posts' ? tPosts(c) : aba === 'ideias' ? tIdeias(c) : tGeral(c)}`;
 }
-const aviso = (x) => `<li class="li"><div><b>${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' || x.q === 'Amanhã' ? 'u' : 'l'}">${x.q}</span>` : ''}${x.href !== '#cliente/' + x.c.id ? `<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a>` : ''}</li>`;
+const aviso = (x) => `<li class="li"><div><b>${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' || x.q === 'Amanhã' ? 'u' : 'l'}">${x.q}</span>` : ''}${btIdeia(x)}${x.href !== '#cliente/' + x.c.id ? `<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a>` : ''}</li>`;
 function lk(x) { const u = seguro(x.link); return `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div>${u && x.extra !== 'interno' && x.tipo !== 'contrato' ? `<button class="bt s p" data-copia="${e(u)}">Copiar link</button>` : ''}${u ? `<a class="bt s p" href="${e(u)}" target="_blank" rel="noopener">Abrir</a>` : ''}</div>`; }
 const futuros = (c) => postsDe(c.id).filter((p) => p.data && p.data >= iso(mais(0))).sort((a, b) => (a.data < b.data ? -1 : 1));
 function linhaPost(c, p) { const g = agendamento(c, p); return `<div class="pp"><img src="${e(midia(c, p.capa))}" alt="" loading="lazy"><div><b>${e(p.titulo)}</b><small>${dm(p.data)} · ${cor(p)[1]}</small></div>${g ? `<span class="tag ${g[0]}">${g[1]}</span>` : ''}</div>`; }
@@ -221,6 +222,11 @@ async function decidir(id, situacao) {
   let t; try { est.ponte.ideias = (await ponte('ideia', { id, situacao, nome: cli(i.cliente).nome })).ideias; t = { aprovada: 'Aprovada. O cartão está em Próximas Demandas.', descartada: 'Descartada. Dá para trazer de volta na aba Ideias.', nova: 'A ideia voltou para aprovar.' }[situacao]; } catch (x) { t = 'Não deu certo: ' + x.message; }
   est.ocupada = ''; notar(t);
 }
+async function virarIdeia(uid, id) {
+  const c = cli(id), r = est.dados[id].recados.find((x) => x.uid === uid); est.ocupada = uid; desenhar();
+  let t; try { const j = await ponte('virarIdeia', { uid, cliente: id, texto: r.texto, link: urlApp(c) }); est.ponte.ideias = j.ideias; est.ponte.enviados = j.enviados; t = `Virou ideia. Está em ${c.nome}, na aba Ideias.`; } catch (x) { t = 'Não deu certo: ' + x.message; }
+  est.ocupada = ''; notar(t);
+}
 async function salvarEstrategia() {
   const id = est.editando, itens = [...document.querySelectorAll('[data-es]')].map((x) => ({ titulo: x.dataset.es, texto: x.value.trim() })), b = document.querySelector('[data-a=salvarEstrategia]');
   b.disabled = true; b.textContent = 'Salvando…';
@@ -230,9 +236,10 @@ function pararEdicao() { est.editando = ''; document.querySelectorAll('[data-es]
 async function copiar(b) { try { await navigator.clipboard.writeText(b.dataset.copia); notar('Link copiado.'); } catch { prompt('Copie o link:', b.dataset.copia); } }
 const fechar = () => { est.gaveta = false; est.aviso = ''; desenhar(); };
 $app.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia]'); if (!b || b.disabled) return;
+  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado]'); if (!b || b.disabled) return;
   if (b.dataset.ja) return jaEsta(b.dataset.ja);
   if (b.dataset.copia) return copiar(b);
+  if (b.dataset.recado) return est.ocupada ? null : virarIdeia(b.dataset.recado, b.dataset.cli);
   if (b.dataset.ideia) return est.ocupada ? null : decidir(b.dataset.ideia, b.dataset.sit);
   ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
 });
