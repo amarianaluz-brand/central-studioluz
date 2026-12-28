@@ -59,13 +59,22 @@ const carregando = () => CLIENTES.some((c) => c.repo && !est.dados[c.id]);
 /* ---------- o que aparece ---------- */
 const postsDe = (id) => (est.dados[id]?.posts || []);
 const naSemana = (p) => p.data && p.data >= iso(mais(0)) && p.data <= iso(mais(6));
+/* buraco no calendário: nenhum post com data nos próximos dias (7, ou c.dias). Sem app ou com erro de leitura, não afirma nada */
+function buraco(c) {
+  const x = est.dados[c.id]; if (!c.repo || !x || x.erro) return null;
+  const hoje = iso(mais(0)), n = c.dias || 7, datas = x.posts.map((p) => p.data).filter((d) => d && d >= hoje).sort(), sd = x.posts.filter((p) => !p.data).length;
+  if (datas[0] && datas[0] <= iso(mais(n - 1))) return null;
+  const s = [sd ? `${pl(sd, 'post', 'posts')} sem data para encaixar` : '', datas[0] ? `O próximo é em ${dm(datas[0])}` : 'Nada marcado depois disso', c.pacote ? 'Trabalho por pacote: só produzir quando você liberar' : ''].filter(Boolean).join('. ');
+  return { c, d: iso(mais(1)) + 'z', t: `Sem post nos próximos ${n} dias`, s, q: '', href: `#cliente/${c.id}/posts` };
+}
 function pendencias(so) {
   const hoje = iso(mais(0)), amanha = iso(mais(1)), l = [];
   const quando = (d) => (d === hoje ? 'Hoje' : d === amanha ? 'Amanhã' : d ? dm(d) : '');
   const semMeta = CLIENTES.filter((x) => metaDe(x.id)?.titulo === 'sem');
   if (!so && semMeta.length) l.push({ c: semMeta[0], nome: 'Meta', d: '6', t: 'conectar ao Business Suite', s: semMeta.map((x) => x.nome).join(', '), q: '', href: 'https://business.facebook.com/latest/home' });
   for (const c of CLIENTES.filter((x) => !so || x.id === so)) {
-    const m = metaDe(c.id);
+    const m = metaDe(c.id), vago = buraco(c);
+    if (vago) l.push(vago);
     if (so && m?.titulo === 'sem') l.push({ c, d: '6', t: 'Conectar ao Meta Business Suite', s: 'Sem isso não dá para ver métricas nem agendar por lá', q: '', href: 'https://business.facebook.com/latest/home' });
     if (m?.titulo === 'conferir') l.push({ c, d: '6', t: 'Confirmar sua identidade no Meta', s: 'O Meta pede a sua chave de acesso para abrir esta conta', q: '', href: 'https://business.facebook.com/latest/home' });
     for (const a of doPainel(c.id, 'aviso')) if (so || (a.extra && a.extra <= iso(mais(10)))) l.push({ c, d: a.extra || '9', t: a.titulo, s: a.texto, q: quando(a.extra), href: seguro(a.link) || '#cliente/' + c.id });
