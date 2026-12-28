@@ -154,7 +154,7 @@ function tGeral(c) {
   const pend = pendencias(c.id), novas = ideiasDe(c.id, 'nova'), fut = futuros(c);
   const app = c.repo ? [{ titulo: 'App de aprovação', texto: 'Para o cliente', link: urlApp(c) }] : [];
   return `<div class="g"><div class="col"><section class="cx"><div class="cab"><h2>Avisos</h2></div><ul>${pend.map(aviso).join('') || `<li class="vazio">${est.ponte ? 'Nada pendente agora.' : 'Carregando…'}</li>`}</ul></section>
-  <section class="cx"><div class="cab"><h2>Ideias para aprovar</h2>${novas.length > 3 ? `<a class="lk" href="#cliente/${c.id}/ideias">Ver todas (${novas.length})</a>` : '<span>Dos seus salvos do Instagram</span>'}</div>${esperaPonte() || novas.slice(0, 3).map(tIdeia).join('') || '<p class="vazio">Nenhuma ideia nova.</p>'}</section>
+  <section class="cx"><div class="cab"><h2>Ideias para aprovar</h2>${novas.length > 3 ? `<a class="lk" href="#cliente/${c.id}/ideias">Ver todas (${novas.length})</a>` : ''}</div>${esperaPonte() || novas.slice(0, 3).map(tIdeia).join('') || '<p class="vazio">Nenhuma ideia nova.</p>'}</section>
   ${c.repo ? `<section class="cx"><div class="cab"><h2>Próximos posts</h2>${lido(c)}</div>${fut.slice(0, 5).map((p) => linhaPost(c, p)).join('') || '<p class="vazio">Sem posts à frente.</p>'}</section>` : ''}</div>
   <div class="col">${tEstrategia(c)}<section class="cx"><div class="cab"><h2>Links úteis</h2></div>${[...doPainel(c.id, 'contrato'), ...app, ...doPainel(c.id, 'link')].map(lk).join('') || esperaPonte()}</section></div></div>`;
 }
@@ -165,9 +165,18 @@ function tIdeia(i) {
       : `<button class="bt p" data-ideia="${e(i.id)}" data-sit="aprovada" ${oc}>${oc ? 'Enviando…' : 'Aprovar'}</button><button class="bt s p" data-ideia="${e(i.id)}" data-sit="descartada" ${oc}>Descartar</button>`;
   return `<div class="id"><span class="tag l">${e(i.formato)}</span><b>${e(i.titulo)}</b><p>${e(i.texto)}</p><div class="acs">${bts}<small>${u ? `<a href="${e(u)}" target="_blank" rel="noopener">${e(i.fonte)} ↗</a>` : e(i.fonte)}</small></div></div>`;
 }
+/* radar da semana: datas (extra = dia), concorrentes e pautas em alta (ideias com id radar-...). Tudo vem da planilha, com fonte */
+const ehRadar = (i) => i.id.startsWith('radar-');
+function linkRadar(x, q) { const u = seguro(x.link); return `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div>${q ? `<span class="tag l">${q}</span>` : ''}${u ? `<a class="bt s p" href="${e(u)}" target="_blank" rel="noopener">${q ? 'Fonte' : 'Ver post'}</a>` : ''}</div>`; }
+function tRadar(c) {
+  const hoje = iso(mais(0)), fim = iso(mais(45)), lidoEm = doPainel(c.id, 'radar')[0]?.texto, nota = lidoEm ? `Lido em ${dm(lidoEm)}` : '';
+  const datas = doPainel(c.id, 'data').filter((x) => x.extra >= hoje && x.extra <= fim).sort((a, b) => (a.extra < b.extra ? -1 : 1)), conc = doPainel(c.id, 'concorrente');
+  const bloco = (t, l, f) => (l.length ? `<section class="cx"><div class="cab"><h2>${t}</h2><span>${nota}</span></div>${l.map(f).join('')}</section>` : '');
+  return bloco('Datas próximas', datas, (x) => linkRadar(x, dm(x.extra))) + bloco('O que rendeu nos concorrentes', conc, (x) => linkRadar(x));
+}
 function tIdeias(c) {
-  const bloco = (sit, t, v) => { const l = ideiasDe(c.id, sit); return l.length || v ? `<section class="cx"><div class="cab"><h2>${t}</h2><span>${l.length || ''}</span></div>${l.map(tIdeia).join('') || `<p class="vazio">${v}</p>`}</section>` : ''; };
-  return esperaPonte() || `<p class="sub dica">Ao aprovar, a ideia vira um cartão em Próximas Demandas, no Trello. Quando ficar pronta, entra como stand-by no app do cliente.</p><div class="col">${bloco('nova', 'Para aprovar', 'Nenhuma ideia nova.')}${bloco('aprovada', 'Em produção')}${bloco('descartada', 'Descartadas')}</div>`;
+  const lado = tRadar(c), bloco = (sit, t, v, filtro = () => true) => { const l = ideiasDe(c.id, sit).filter(filtro); return l.length || v ? `<section class="cx"><div class="cab"><h2>${t}</h2><span>${l.length || ''}</span></div>${l.map(tIdeia).join('') || `<p class="vazio">${v}</p>`}</section>` : ''; };
+  return esperaPonte() || `<p class="sub dica">Ao aprovar, a ideia vira um cartão em Próximas Demandas, no Trello. Quando ficar pronta, entra como stand-by no app do cliente.</p><div class="${lado ? 'g' : ''}"><div class="col">${bloco('nova', 'Radar da semana: pautas em alta', '', ehRadar)}${bloco('nova', 'Para aprovar', 'Nenhuma ideia nova.', (i) => !ehRadar(i))}${bloco('aprovada', 'Em produção')}${bloco('descartada', 'Descartadas')}</div>${lado ? `<div class="col">${lado}</div>` : ''}</div>`;
 }
 function tResultados(c) {
   const m = metaDe(c.id), l = doPainel(c.id, 'metrica'), top = doPainel(c.id, 'top');
