@@ -1,6 +1,6 @@
 /* Central StudioLuz, Fase 1: início, posts e pedidos por cliente, envio ao Trello.
    PONTE_URL é o Apps Script (Drive e Trello). Nenhuma chave fica neste arquivo: ele é público. */
-const PONTE_URL = '';
+const PONTE_URL = 'https://script.google.com/macros/s/AKfycby_DeMmAdXhYZwl5XdK_4mn5DWdhaKkdd4yOP2Zx61FPd4q38tpIQzJPSXDBuYA4Ty03w/exec';
 const est = { dados: {}, ponte: null, erroPonte: '', gaveta: false, marcados: null, lista: 'dia', enviando: false, aviso: '' };
 const $app = document.getElementById('app');
 const SEM = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
