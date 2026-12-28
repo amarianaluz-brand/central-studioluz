@@ -1,4 +1,5 @@
-/* Central StudioLuz, Fase 1: início, posts e pedidos por cliente, envio ao Trello.
+/* Central StudioLuz: início, painel administrativo por cliente (estratégia, links, contrato, métricas, ideias) e envio ao Trello.
+   Tudo o que é reservado vem da planilha pela ponte, só com o código.
    PONTE_URL é o Apps Script (Drive e Trello). Nenhuma chave fica neste arquivo: ele é público. */
 const PONTE_URL = 'https://script.google.com/macros/s/AKfycby_DeMmAdXhYZwl5XdK_4mn5DWdhaKkdd4yOP2Zx61FPd4q38tpIQzJPSXDBuYA4Ty03w/exec';
 const est = { dados: {}, ponte: null, erroPonte: '', gaveta: false, marcados: null, lista: 'dia', enviando: false, aviso: '' };
@@ -18,6 +19,16 @@ const urlApp = (c) => BASE + c.repo + '/';
 const midia = (c, x) => (x ? (/^https?:/.test(x) ? x : urlApp(c) + x) : '');
 const avatar = (c) => { const p = est.dados[c.id]?.perfil?.avatar; return p ? `<img class="av" src="${e(midia(c, p))}" alt="">` : `<span class="av ini">${e(c.nome.slice(0, 3).toUpperCase())}</span>`; };
 const COR = { aprovado: ['ok', 'Aprovado'], ajuste_pedido: ['ur', 'Com ajuste'] };
+const doPainel = (id, tipo) => (est.ponte?.painel || []).filter((x) => x.cliente === id && x.tipo === tipo);
+const ideiasDe = (id, sit) => (est.ponte?.ideias || []).filter((x) => x.cliente === id && (x.situacao || 'nova') === sit);
+/* meta: conectado, sem (não está no Business Suite) ou conferir (pede a confirmação da Mari) */
+const metaDe = (id) => doPainel(id, 'meta')[0];
+function agendamento(c, p) {
+  const m = metaDe(c.id); if (!m || !p.data) return null;
+  if (m.titulo === 'sem') return ['l', 'Sem conexão']; if (m.titulo !== 'conectado') return ['l', 'A conferir'];
+  return doPainel(c.id, 'agendado').some((a) => a.extra === p.data) ? ['o', 'Agendado'] : ['u', 'Não agendado'];
+}
+const seguro = (u) => (/^https:\/\//.test(u || '') ? u : '');
 const cor = (p) => COR[p.status] || ['az', 'Falta aprovar'];
 
 /* ---------- dados ---------- */
@@ -51,7 +62,14 @@ const naSemana = (p) => p.data && p.data >= iso(mais(0)) && p.data <= iso(mais(6
 function pendencias(so) {
   const hoje = iso(mais(0)), amanha = iso(mais(1)), l = [];
   const quando = (d) => (d === hoje ? 'Hoje' : d === amanha ? 'Amanhã' : d ? dm(d) : '');
+  const semMeta = CLIENTES.filter((x) => metaDe(x.id)?.titulo === 'sem');
+  if (!so && semMeta.length) l.push({ c: semMeta[0], nome: 'Meta', d: '6', t: 'conectar ao Business Suite', s: semMeta.map((x) => x.nome).join(', '), q: '', href: 'https://business.facebook.com/latest/home' });
   for (const c of CLIENTES.filter((x) => !so || x.id === so)) {
+    const m = metaDe(c.id);
+    if (so && m?.titulo === 'sem') l.push({ c, d: '6', t: 'Conectar ao Meta Business Suite', s: 'Sem isso não dá para ver métricas nem agendar por lá', q: '', href: 'https://business.facebook.com/latest/home' });
+    if (m?.titulo === 'conferir') l.push({ c, d: '6', t: 'Confirmar sua identidade no Meta', s: 'O Meta pede a sua chave de acesso para abrir esta conta', q: '', href: 'https://business.facebook.com/latest/home' });
+    for (const a of doPainel(c.id, 'aviso')) if (so || (a.extra && a.extra <= iso(mais(10)))) l.push({ c, d: a.extra || '9', t: a.titulo, s: a.texto, q: quando(a.extra), href: seguro(a.link) || '#cliente/' + c.id });
+    for (const p of postsDe(c.id)) if (p.status === 'aprovado' && p.data >= hoje && p.data <= iso(mais(3)) && agendamento(c, p)?.[1] === 'Não agendado') l.push({ c, d: p.data, t: `"${p.titulo}" aprovado e não agendado`, s: 'Não aparece nos programados do Business Suite', q: quando(p.data), href: 'https://business.facebook.com/latest/posts/scheduled_posts' });
     const abertos = postsDe(c.id).filter((p) => !p.data || p.data >= hoje), longe = [];
     for (const p of abertos) {
       const n = p.pedidos.length;
@@ -79,7 +97,7 @@ function demandas() {
 }
 
 /* ---------- telas ---------- */
-const linha = (x) => `<li class="li">${avatar(x.c)}<div><b>${e(x.c.nome)}: ${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' ? 'u' : 'l'}">${x.q}</span>` : ''}<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a></li>`;
+const linha = (x) => `<li class="li">${avatar(x.c)}<div><b>${e(x.nome || x.c.nome)}: ${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' ? 'u' : 'l'}">${x.q}</span>` : ''}<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a></li>`;
 function tInicio() {
   const pend = pendencias(), sem = CLIENTES.flatMap((c) => postsDe(c.id).filter(naSemana).map((p) => ({ c, p }))), falta = sem.filter((x) => x.p.status !== 'aprovado').length;
   const h = new Date().getHours(), d = new Date();
@@ -88,7 +106,7 @@ function tInicio() {
   <nav class="cli" aria-label="Clientes">${CLIENTES.map((c) => {
     const x = est.dados[c.id], n = postsDe(c.id).filter((p) => naSemana(p) && p.status !== 'aprovado').length, sd = postsDe(c.id).filter((p) => !p.data).length;
     const leg = !c.repo ? c.aviso : !x ? 'carregando' : x.erro ? 'não carregou' : n ? pl(n, 'a aprovar', 'a aprovar') : sd ? sd + ' sem data' : 'em dia';
-    return `<div class="c">${c.repo ? `<a class="ic" href="${urlApp(c)}" target="_blank" rel="noopener" aria-label="Abrir app de aprovação: ${e(c.nome)}">` : '<span class="ic">'}${avatar(c)}${n ? `<span class="n">${n}</span>` : ''}<b>${e(c.nome)}</b><small>${leg}</small>${c.repo ? '</a>' : '</span>'}${c.repo ? `<div class="ls"><a href="${urlApp(c)}" target="_blank" rel="noopener">App ↗</a><a href="#cliente/${c.id}">Posts</a></div>` : ''}</div>`;
+    return `<div class="c">${c.repo ? `<a class="ic" href="${urlApp(c)}" target="_blank" rel="noopener" aria-label="Abrir app de aprovação: ${e(c.nome)}">` : '<span class="ic">'}${avatar(c)}${n ? `<span class="n">${n}</span>` : ''}<b>${e(c.nome)}</b><small>${leg}</small>${c.repo ? '</a>' : '</span>'}<div class="ls">${c.repo ? `<a href="${urlApp(c)}" target="_blank" rel="noopener">App ↗</a>` : ''}<a href="#cliente/${c.id}">Painel</a></div></div>`;
   }).join('')}</nav>
   <div class="duas"><section class="cx"><div class="cab"><h2>Precisa de você</h2>${pend.length > 6 ? `<button class="lk" data-a="todas">${est.todas ? 'Ver menos' : `Ver todas (${pend.length})`}</button>` : ''}</div><ul>${(est.todas ? pend : pend.slice(0, 6)).map(linha).join('') || `<li class="vazio">${carregando() ? 'Carregando…' : 'Nada pendente agora.'}</li>`}</ul></section>
   <section class="cx alta"><div class="cab"><h2>Próximos posts</h2><div class="leg"><span><i class="az"></i>Falta aprovar</span><span><i class="ok"></i>Aprovado</span><span><i class="ur"></i>Com ajuste</span></div></div>${[0, 1, 2, 3, 4, 5, 6].map((i) => {
@@ -104,11 +122,53 @@ function tAcont() {
   const l = est.ponte.acontecimentos.map((a) => ({ ...a, cs: clientesNoTexto(a.nome) })).filter((a) => a.cs.length);
   return `<ul>${l.map((a) => `<li class="li">${avatar(a.cs[0])}<div><b>${e(a.nome)}</b><span class="s">${e(a.lista)}${a.prazo ? ', até ' + dm(a.prazo.slice(0, 10)) : ''}</span></div><a class="bt s p" href="${e(a.url)}" target="_blank" rel="noopener">Abrir</a></li>`).join('') || '<li class="vazio">Nenhum cartão de cliente aberto.</li>'}</ul>`;
 }
-function tCliente(c) {
-  const x = est.dados[c.id], ps = postsDe(c.id).filter((p) => !p.data || p.data >= iso(mais(0))).sort((a, b) => ((a.data || '9') < (b.data || '9') ? -1 : 1)), pend = pendencias(c.id);
-  return `<header class="top"><div class="quem">${avatar(c)}<div><h1>${e(c.nome)}</h1><p class="sub">${x?.perfil?.usuario ? `@${e(x.perfil.usuario)} · ${e(x.perfil.seguidores)} seguidores` : ''}</p></div></div><a class="bt" href="${urlApp(c)}" target="_blank" rel="noopener">Abrir app de aprovação</a></header>
-  <section class="cx" style="margin-bottom:20px"><div class="cab"><h2>Precisa de você</h2></div><ul>${pend.map(linha).join('') || '<li class="vazio">Nada pendente agora.</li>'}</ul></section>
-  <section class="cx"><div class="cab"><h2>Posts planejados</h2><span>${ps.length}</span></div><div class="gr">${ps.map((p) => `<a href="${urlApp(c)}" target="_blank" rel="noopener"><img src="${e(midia(c, p.capa))}" alt="" loading="lazy"><b>${e(p.titulo)}</b><span>${p.data ? dm(p.data) : 'Sem data'} · ${e(p.tipo)}</span><span class="tag ${{ ok: 'o', ur: 'u', az: 'a' }[cor(p)[0]]}">${cor(p)[1]}</span></a>`).join('') || '<p class="vazio">Sem posts à frente.</p>'}</div></section>`;
+const ABAS = [['', 'Visão geral'], ['resultados', 'Resultados'], ['posts', 'Posts'], ['ideias', 'Ideias']];
+const esperaPonte = () => (est.ponte ? '' : `<p class="vazio">${est.erroPonte ? 'Não consegui ler a planilha: ' + e(est.erroPonte) : 'Carregando…'}</p>`);
+function tCliente(c, aba) {
+  const x = est.dados[c.id];
+  return `<header class="top"><div class="quem">${avatar(c)}<div><h1>${e(c.nome)}</h1><p class="sub">${x?.perfil?.usuario ? `@${e(x.perfil.usuario)} · ${e(x.perfil.seguidores)} seguidores` : ''}</p></div></div>${c.repo ? `<a class="bt" href="${urlApp(c)}" target="_blank" rel="noopener">Abrir app de aprovação</a>` : ''}</header>
+  <nav class="tabs" aria-label="Partes do painel">${ABAS.map(([k, n]) => `<a href="#cliente/${c.id}${k ? '/' + k : ''}" ${k === aba ? 'class="on" aria-current="page"' : ''}>${n}${k === 'ideias' && ideiasDe(c.id, 'nova').length ? ` (${ideiasDe(c.id, 'nova').length})` : ''}</a>`).join('')}</nav>
+  ${aba === 'resultados' ? tResultados(c) : aba === 'posts' ? tPosts(c) : aba === 'ideias' ? tIdeias(c) : tGeral(c)}`;
+}
+const aviso = (x) => `<li class="li"><div><b>${e(x.t)}</b><span class="s">${e(x.s)}</span></div>${x.q ? `<span class="tag ${x.q === 'Hoje' || x.q === 'Amanhã' ? 'u' : 'l'}">${x.q}</span>` : ''}${x.href !== '#cliente/' + x.c.id ? `<a class="bt s p" href="${e(x.href)}" ${x.href[0] === '#' ? '' : 'target="_blank" rel="noopener"'}>Abrir</a>` : ''}</li>`;
+function lk(x) { const u = seguro(x.link); return `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div>${u && x.extra !== 'interno' && x.tipo !== 'contrato' ? `<button class="bt s p" data-copia="${e(u)}">Copiar link</button>` : ''}${u ? `<a class="bt s p" href="${e(u)}" target="_blank" rel="noopener">Abrir</a>` : ''}</div>`; }
+const futuros = (c) => postsDe(c.id).filter((p) => p.data && p.data >= iso(mais(0))).sort((a, b) => (a.data < b.data ? -1 : 1));
+function linhaPost(c, p) { const g = agendamento(c, p); return `<div class="pp"><img src="${e(midia(c, p.capa))}" alt="" loading="lazy"><div><b>${e(p.titulo)}</b><small>${dm(p.data)} · ${cor(p)[1]}</small></div>${g ? `<span class="tag ${g[0]}">${g[1]}</span>` : ''}</div>`; }
+const lido = (c) => { const m = metaDe(c.id); return m?.titulo === 'conectado' ? `<span>Meta lido em ${dm(m.texto)}</span>` : ''; };
+function tEstrategia(c) {
+  const l = doPainel(c.id, 'estrategia');
+  if (est.editando === c.id) return `<section class="cx es"><div class="cab"><h2>Estratégia em resumo</h2></div>${l.map((x, i) => `<label for="es${i}">${e(x.titulo)}</label><textarea id="es${i}" data-es="${e(x.titulo)}" rows="3" maxlength="600">${e(x.texto)}</textarea>`).join('')}<div class="pe"><button class="bt" data-a="salvarEstrategia">Salvar</button><button class="bt s" data-a="cancelar">Cancelar</button></div></section>`;
+  return `<section class="cx es"><div class="cab"><h2>Estratégia em resumo</h2>${l.length ? '<button class="lk" data-a="editar">Editar</button>' : ''}</div>${esperaPonte() || l.map((x) => `<p><b>${e(x.titulo)}</b><span>${e(x.texto)}</span></p>`).join('') || '<p class="vazio">Ainda sem resumo.</p>'}</section>`;
+}
+function tGeral(c) {
+  const pend = pendencias(c.id), novas = ideiasDe(c.id, 'nova'), fut = futuros(c);
+  const app = c.repo ? [{ titulo: 'App de aprovação', texto: 'Para o cliente', link: urlApp(c) }] : [];
+  return `<div class="g"><div class="col"><section class="cx"><div class="cab"><h2>Avisos</h2></div><ul>${pend.map(aviso).join('') || `<li class="vazio">${est.ponte ? 'Nada pendente agora.' : 'Carregando…'}</li>`}</ul></section>
+  <section class="cx"><div class="cab"><h2>Ideias para aprovar</h2>${novas.length > 3 ? `<a class="lk" href="#cliente/${c.id}/ideias">Ver todas (${novas.length})</a>` : '<span>Dos seus salvos do Instagram</span>'}</div>${esperaPonte() || novas.slice(0, 3).map(tIdeia).join('') || '<p class="vazio">Nenhuma ideia nova.</p>'}</section>
+  ${c.repo ? `<section class="cx"><div class="cab"><h2>Próximos posts</h2>${lido(c)}</div>${fut.slice(0, 5).map((p) => linhaPost(c, p)).join('') || '<p class="vazio">Sem posts à frente.</p>'}</section>` : ''}</div>
+  <div class="col">${tEstrategia(c)}<section class="cx"><div class="cab"><h2>Links úteis</h2></div>${[...doPainel(c.id, 'contrato'), ...app, ...doPainel(c.id, 'link')].map(lk).join('') || esperaPonte()}</section></div></div>`;
+}
+function tIdeia(i) {
+  const u = seguro(i.link), oc = est.ocupada === i.id ? 'disabled' : '';
+  const bts = i.situacao === 'aprovada' ? `<span class="tag o">Em produção</span>${seguro(i.cartao) ? `<a class="bt s p" href="${e(i.cartao)}" target="_blank" rel="noopener">Ver no Trello</a>` : ''}`
+    : i.situacao === 'descartada' ? `<button class="bt s p" data-ideia="${e(i.id)}" data-sit="nova" ${oc}>Trazer de volta</button>`
+      : `<button class="bt p" data-ideia="${e(i.id)}" data-sit="aprovada" ${oc}>${oc ? 'Enviando…' : 'Aprovar'}</button><button class="bt s p" data-ideia="${e(i.id)}" data-sit="descartada" ${oc}>Descartar</button>`;
+  return `<div class="id"><span class="tag l">${e(i.formato)}</span><b>${e(i.titulo)}</b><p>${e(i.texto)}</p><div class="acs">${bts}<small>${u ? `<a href="${e(u)}" target="_blank" rel="noopener">${e(i.fonte)} ↗</a>` : e(i.fonte)}</small></div></div>`;
+}
+function tIdeias(c) {
+  const bloco = (sit, t, v) => { const l = ideiasDe(c.id, sit); return l.length || v ? `<section class="cx"><div class="cab"><h2>${t}</h2><span>${l.length || ''}</span></div>${l.map(tIdeia).join('') || `<p class="vazio">${v}</p>`}</section>` : ''; };
+  return esperaPonte() || `<p class="sub dica">Ao aprovar, a ideia vira um cartão em Próximas Demandas, no Trello. Quando ficar pronta, entra como stand-by no app do cliente.</p><div class="col">${bloco('nova', 'Para aprovar', 'Nenhuma ideia nova.')}${bloco('aprovada', 'Em produção')}${bloco('descartada', 'Descartadas')}</div>`;
+}
+function tResultados(c) {
+  const m = metaDe(c.id), l = doPainel(c.id, 'metrica'), top = doPainel(c.id, 'top');
+  if (!est.ponte) return esperaPonte();
+  if (!m || m.titulo !== 'conectado') return `<section class="cx"><h2>Sem números por enquanto</h2><p class="vazio">${m?.titulo === 'conferir' ? 'O Meta pede a sua confirmação de identidade para abrir esta conta.' : 'Este perfil ainda não está no seu Meta Business Suite. Conecte a conta para ver as métricas e os agendados.'}</p><a class="bt" href="https://business.facebook.com/latest/home" target="_blank" rel="noopener">Abrir o Business Suite</a></section>`;
+  return `<p class="sub dica">${e(doPainel(c.id, 'periodo')[0]?.texto || '')}</p><div class="kpi">${l.map((x) => { const v = x.extra, cai = v.startsWith('cai'); return `<div class="cx"><span>${e(x.titulo)}</span><strong>${e(x.texto)}</strong>${v ? `<small class="${cai ? 'cai' : 'sobe'}">${cai ? '↓' : '↑'} ${e(v.replace(/^(sobe|cai) /, ''))} ${cai ? 'a menos' : 'a mais'} que nos 30 dias anteriores</small>` : ''}</div>`; }).join('')}</div>
+  <section class="cx"><div class="cab"><h2>Posts que mais performaram</h2><span>Últimos 90 dias</span></div>${top.map((x) => `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div></div>`).join('') || '<p class="vazio">Sem dados.</p>'}</section>`;
+}
+function tPosts(c) {
+  const ps = postsDe(c.id).filter((p) => !p.data || p.data >= iso(mais(0))).sort((a, b) => ((a.data || '9') < (b.data || '9') ? -1 : 1));
+  return `<section class="cx"><div class="cab"><h2>Posts planejados</h2>${lido(c)}</div><div class="gr">${ps.map((p) => { const g = agendamento(c, p); return `<a href="${urlApp(c)}" target="_blank" rel="noopener"><img src="${e(midia(c, p.capa))}" alt="" loading="lazy"><b>${e(p.titulo)}</b><span>${p.data ? dm(p.data) : 'Sem data'} · ${e(p.tipo)}</span><span class="tag ${{ ok: 'o', ur: 'u', az: 'a' }[cor(p)[0]]}">${cor(p)[1]}</span>${g ? ` <span class="tag ${g[0]}">${g[1]}</span>` : ''}</a>`; }).join('') || '<p class="vazio">Sem posts à frente.</p>'}</div></section>`;
 }
 const botaoTrello = () => `<button class="bt" data-a="gaveta">Atualizar demandas Trello</button>`;
 function tGaveta() {
@@ -124,9 +184,10 @@ function tEntrar() { return `<form class="entra"><i class="logo">${ESTRELA}</i><
 
 function desenhar() {
   if (est.erroPonte === 'codigo') { $app.innerHTML = tEntrar(); document.getElementById('cod').focus(); return; }
-  const m = location.hash.match(/^#cliente\/(\w+)/), c = m && cli(m[1]);
+  const m = location.hash.match(/^#cliente\/(\w+)(?:\/(\w+))?/), c = m && cli(m[1]);
+  if (est.editando && document.querySelector('[data-es]')) return; /* não apaga o que ela está escrevendo */
   const rol = document.querySelector('.rol')?.scrollTop || 0, abertos = [...document.querySelectorAll('.gav details[open]')].map((d) => d.closest('.li').querySelector('input').dataset.k);
-  $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>Central</a><a class="nav ${c ? '' : 'on'}" href="#">Início</a>${CLIENTES.filter((x) => x.repo).map((x) => `<a class="nav ${c === x ? 'on' : ''}" href="#cliente/${x.id}">${e(x.nome)}</a>`).join('')}</aside><main>${c && c.repo ? '<a class="volta" href="#">← Início</a>' + tCliente(c) : tInicio()}</main></div>${est.gaveta ? tGaveta() : ''}`;
+  $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>Central</a><a class="nav ${c ? '' : 'on'}" href="#">Início</a>${CLIENTES.map((x) => `<a class="nav ${c === x ? 'on' : ''}" href="#cliente/${x.id}">${e(x.nome)}</a>`).join('')}</aside><main>${c ? '<a class="volta" href="#">← Início</a>' + tCliente(c, m[2] || '') : tInicio()}</main></div>${est.gaveta ? tGaveta() : ''}${est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''}`;
   document.body.classList.toggle('trava', est.gaveta);
   if (est.gaveta) { document.querySelector('.rol').scrollTop = rol; abertos.forEach((k) => { const i = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (i) i.closest('.li').querySelector('details').open = true; }); }
 }
@@ -144,11 +205,27 @@ async function jaEsta(k) {
   try { est.ponte.enviados = (await ponte('marcar', { chave: k, uids: d.pedidos.map((p) => p.uid) })).enviados; est.aviso = 'Marcado. Não vai aparecer de novo.'; } catch (x) { est.aviso = x.message; }
   desenhar();
 }
+let relogio;
+function notar(t) { est.nota = t; desenhar(); clearTimeout(relogio); relogio = setTimeout(() => { est.nota = ''; desenhar(); }, 5000); }
+async function decidir(id, situacao) {
+  const i = est.ponte.ideias.find((x) => x.id === id); est.ocupada = id; desenhar();
+  let t; try { est.ponte.ideias = (await ponte('ideia', { id, situacao, nome: cli(i.cliente).nome })).ideias; t = { aprovada: 'Aprovada. O cartão está em Próximas Demandas.', descartada: 'Descartada. Dá para trazer de volta na aba Ideias.', nova: 'A ideia voltou para aprovar.' }[situacao]; } catch (x) { t = 'Não deu certo: ' + x.message; }
+  est.ocupada = ''; notar(t);
+}
+async function salvarEstrategia() {
+  const id = est.editando, itens = [...document.querySelectorAll('[data-es]')].map((x) => ({ titulo: x.dataset.es, texto: x.value.trim() })), b = document.querySelector('[data-a=salvarEstrategia]');
+  b.disabled = true; b.textContent = 'Salvando…';
+  try { est.ponte.painel = (await ponte('estrategia', { cliente: id, itens })).painel; pararEdicao(); notar('Estratégia salva.'); } catch (x) { b.disabled = false; b.textContent = 'Não salvou. Tentar de novo'; }
+}
+function pararEdicao() { est.editando = ''; document.querySelectorAll('[data-es]').forEach((x) => x.remove()); desenhar(); }
+async function copiar(b) { try { await navigator.clipboard.writeText(b.dataset.copia); notar('Link copiado.'); } catch { prompt('Copie o link:', b.dataset.copia); } }
 const fechar = () => { est.gaveta = false; est.aviso = ''; desenhar(); };
 $app.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a],[data-ja]'); if (!b || b.disabled) return;
+  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia]'); if (!b || b.disabled) return;
   if (b.dataset.ja) return jaEsta(b.dataset.ja);
-  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
+  if (b.dataset.copia) return copiar(b);
+  if (b.dataset.ideia) return est.ocupada ? null : decidir(b.dataset.ideia, b.dataset.sit);
+  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
 });
 $app.addEventListener('change', (ev) => {
   const t = ev.target;
@@ -157,5 +234,5 @@ $app.addEventListener('change', (ev) => {
 });
 $app.addEventListener('submit', (ev) => { ev.preventDefault(); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
 addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && est.gaveta && !est.enviando) fechar(); });
-addEventListener('hashchange', () => { scrollTo(0, 0); desenhar(); });
+addEventListener('hashchange', () => { scrollTo(0, 0); if (est.editando) pararEdicao(); else desenhar(); });
 desenhar(); carregarPonte(); CLIENTES.forEach(carregarCliente);
