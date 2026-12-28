@@ -2,7 +2,7 @@
    Tudo o que é reservado vem da planilha pela ponte, só com o código.
    PONTE_URL é o Apps Script (Drive e Trello). Nenhuma chave fica neste arquivo: ele é público. */
 const PONTE_URL = 'https://script.google.com/macros/s/AKfycby_DeMmAdXhYZwl5XdK_4mn5DWdhaKkdd4yOP2Zx61FPd4q38tpIQzJPSXDBuYA4Ty03w/exec';
-const est = { dados: {}, ponte: null, erroPonte: '', gaveta: false, marcados: null, lista: 'dia', enviando: false, aviso: '' };
+const est = { areas: {}, dados: {}, ponte: null, erroPonte: '', gaveta: false, marcados: null, lista: 'dia', enviando: false, aviso: '' };
 const $app = document.getElementById('app');
 const SEM = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -45,16 +45,18 @@ async function carregarCliente(c) {
   desenhar();
 }
 async function ponte(acao, extra = {}) {
-  const r = await fetch(PONTE_URL, { method: 'POST', body: JSON.stringify({ codigo: localStorage.getItem('central-codigo') || '', acao, ...extra }) });
-  const j = await r.json(); if (!j.ok) throw new Error(j.erro || 'A ponte não respondeu.'); return j;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 90000);
+  const r = await fetch(PONTE_URL, { signal: c.signal, method: 'POST', body: JSON.stringify({ codigo: localStorage.getItem('central-codigo') || '', acao, ...extra }) });
+  const j = await r.json(); clearTimeout(t); if (!j.ok) throw new Error(j.erro || 'A ponte não respondeu.'); return j;
 }
 async function carregarEntrada() {
+  if (est.lendoEntrada) return; est.lendoEntrada = true;
   try { est.entrada = (await ponte('entrada')).entrada; est.erroEntrada = ''; } catch (x) { est.erroEntrada = x.message; }
-  desenhar();
+  est.lendoEntrada = false; desenhar();
 }
 async function carregarPonte() {
   if (!PONTE_URL && !window.PONTE_TESTE) { est.erroPonte = 'desligada'; return desenhar(); }
-  try { est.ponte = await ponte('painel'); est.erroPonte = ''; carregarEntrada(); }
+  try { est.ponte = await ponte('painel'); est.erroPonte = ''; if (!est.entrada) carregarEntrada(); }
   catch (x) { est.erroPonte = x.message; }
   desenhar();
 }
@@ -117,13 +119,84 @@ const ICONES = {
   tempo: ['Tempo', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'], casa: ['Casa', '<path d="m4 11 8-7 8 7v9h-5v-6H9v6H4Z"/>'],
   viagem: ['Viagem', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.500 3 3.500 15 0 18M12 3c-3.500 3-3.500 15 0 18"/>'], amor: ['Vida', '<path d="M12 20S3.500 15 3.500 8.800A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.400C20.500 15 12 20 12 20Z"/>'],
 };
+/* ---------- painéis das áreas ---------- */
+const AREAS = { financeiro: 'Financeiro', crm: 'CRM', produtividade: 'Produtividade' };
+const reais = (n) => (n < 0 ? '-' : '') + 'R$ ' + Math.abs(Math.round(n)).toLocaleString('pt-BR');
+const kpi = (t, v, s, k = '') => `<div class="cx"><span>${t}</span><strong>${v}</strong><small class="${k}">${s}</small></div>`;
+const cxa = (t, corpo, nota = '') => `<section class="cx"><div class="cab"><h2>${t}</h2><span>${nota}</span></div>${corpo}</section>`;
+const lig = (u, t = 'Abrir') => (seguro(u) ? `<a class="bt s p" href="${e(u)}" target="_blank" rel="noopener">${t}</a>` : '');
+const item = (t, s, tag = '', cor = 'l', bts = '') => `<li class="li"><div><b>${e(t)}</b><span class="s">${e(s)}</span></div>${tag ? `<span class="tag ${cor}">${e(tag)}</span>` : ''}${bts}</li>`;
+const lista = (l, vazio) => `<ul>${l.join('') || `<li class="vazio">${vazio}</li>`}</ul>`;
+const dobra = (t, l) => (l.length ? `<details class="mais"><summary>${t}</summary><ul>${l.join('')}</ul></details>` : '');
+const linksArea = (l) => (l.length ? cxa('Links', l.map((x) => `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div>${lig(x.link)}</div>`).join('')) : '');
+const mesNome = (m) => { const x = String(m); return /^\d{4}-/.test(x) ? MES[+x.slice(5) - 1] : mesLongo(x); };
+const LEG = (a, b) => `<div class="leg"><span><i class="s1"></i>${a}</span><span><i class="s2"></i>${b}</span></div>`;
+async function carregarArea(k, novo) {
+  est.areas[k] = { lendo: true, dados: est.areas[k]?.dados }; if (novo) desenhar();
+  try { est.areas[k] = { dados: (await ponte(k, novo ? { novo: 1 } : {})).dados }; } catch (x) { est.areas[k] = { erro: x.message }; }
+  desenhar();
+}
+function tArea(k) {
+  const a = est.areas[k]; if (est.ponte && !a) { est.areas[k] = { lendo: true }; carregarArea(k); }
+  const corpo = a?.erro ? `<section class="cx"><p class="vazio">Não consegui ler os dados: ${e(a.erro)}</p></section>` : a?.dados ? { financeiro: tFinanceiro, crm: tCRM, produtividade: tProdutividade }[k](a.dados) : `<section class="cx"><p class="vazio">Lendo as planilhas…${k === 'produtividade' ? ' Este painel pode levar até meio minuto.' : ''}</p></section>`;
+  return `<a class="volta" href="#">← Entrada</a><header class="top"><div><h1>${AREAS[k]}</h1><p class="sub">${{ financeiro: 'Só da empresa e só para consulta.', crm: 'Do primeiro contato ao contrato.', produtividade: 'Horas de cada projeto e quanto ele paga por hora.' }[k]}</p></div><button class="bt s" data-a="lerArea" ${a?.lendo ? 'disabled' : ''}>${a?.lendo ? 'Lendo…' : 'Atualizar'}</button></header>${corpo}`;
+}
+function colunas(meses, a, b, na, nb) {
+  const topo = Math.max(1, ...a, ...b), h = (v) => Math.max(v > 0 ? 1 : 0, v / topo * 100);
+  return `${LEG(na, nb)}<div class="colu" role="img" aria-label="${na} e ${nb} por mês">${meses.map((m, i) => `<div class="cm" tabindex="0" data-dica="${mesNome(m)}: ${na.toLowerCase()} ${reais(a[i])}, ${nb.toLowerCase()} ${reais(b[i])}"><div class="cb"><i class="s1" style="height:${h(a[i])}%"></i><i class="s2" style="height:${h(b[i])}%"></i></div><span>${String(m).slice(0, 3)}</span></div>`).join('')}</div>
+  <details class="mais"><summary>Ver em tabela</summary><div class="rola"><table><tr><th>Mês</th><th>${na}</th><th>${nb}</th></tr>${meses.map((m, i) => `<tr><td>${mesNome(m)}</td><td>${reais(a[i])}</td><td>${reais(b[i])}</td></tr>`).join('')}</table></div></details>`;
+}
+function tFinanceiro(d) {
+  const hoje = iso(mais(0)), c = (x, t) => (x ? kpi(t, e(x.valor), e(x.sub || x.nome)) : kpi(t, 'n/d', 'não consegui ler')), S = d.serie;
+  const conta = (d.receber || []).filter((x) => /^(previsto|pendente)/i.test(x.status)).sort((a, b) => ((a.data || '9') < (b.data || '9') ? -1 : 1)), lim = iso(mais(45)), perto = conta.filter((x) => !x.data || x.data <= lim), resto = conta.filter((x) => x.data > lim);
+  const rec = (x) => item(x.cliente, `${x.parcela} · ${reais(x.valor)}`, !x.data ? 'sem data' : x.data < hoje ? 'Venceu ' + dm(x.data) : dm(x.data), x.data && x.data < hoje ? 'u' : 'l');
+  const cen = (d.receber || []).filter((x) => /cen[áa]rio|incerto/i.test(x.status)), N = d.notas || [], porEst = (s) => N.filter((x) => x.estado === s).sort((a, b) => (a.data < b.data ? -1 : 1)), nota = (x) => item(x.cliente, x.obs || `${x.servico} · ${reais(x.valor)}`, dm(x.data), x.estado === 'corrigir' ? 'u' : 'l');
+  const em = porEst('emitir'), co = porEst('corrigir'), cf = porEst('confirmar'), soma = (l) => l.reduce((s, x) => s + x.valor, 0);
+  const saidas = S.receita.map((x, i) => (S.imposto[i]?.valor || 0) + (S.custos[i]?.valor || 0) + (S.retiradas[i]?.valor || 0)), max = Math.max(1, ...S.caixa.map((x) => Math.abs(x.valor)));
+  return `<div class="kpi q">${c(d.caixa, 'Em caixa')}${c(d.receita, 'Recebido no ano')}${kpi('Falta receber', d.receber ? reais(soma(perto)) : 'n/d', 'até ' + dm(lim) + ', só o combinado')}${kpi('Notas para resolver', d.notas ? em.length + co.length : 'n/d', d.notas ? `${reais(soma(em))} para emitir${co.length ? ` e ${co.length} para corrigir` : ''}` : 'não consegui ler', em.length + co.length ? 'cai' : '')}</div>
+  ${S.receita.length ? cxa('Entrou e saiu, mês a mês', colunas(S.receita.map((x) => x.mes), S.receita.map((x) => x.valor), saidas, 'Entrou', 'Saiu'), 'Saídas: imposto, custos e a sua retirada') : ''}
+  <div class="g ga"><div class="col">${cxa('Falta receber', d.receber ? lista(perto.map(rec), 'Nada para receber.') + dobra(`Depois de ${dm(lim)} (${resto.length})`, resto.map(rec)) + dobra(`Ainda em conversa, fora da conta (${cen.length})`, cen.map((x) => item(x.cliente, `${x.parcela} · ${reais(x.valor)}`, x.data ? dm(x.data) : 'sem data'))) : '<p class="vazio">Não consegui ler esta parte.</p>', reais(soma(perto)))}
+  ${cxa('Notas fiscais', d.notas ? lista([...co, ...em].slice(0, 6).map(nota), 'Todas emitidas.') + dobra(`Ver as outras (${Math.max(0, em.length + co.length - 6)})`, [...co, ...em].slice(6).map(nota)) + dobra(`Outubro: confirmar se já foram pedidas (${cf.length})`, cf.map(nota)) : '<p class="vazio">Não consegui ler esta parte.</p>', 'Data em que o dinheiro entrou')}</div>
+  <div class="col">${S.caixa.length ? cxa('Caixa nos próximos meses', `<div class="cxs">${S.caixa.map((x) => `<div><span>${mesNome(x.mes).slice(0, 3)}</span><div class="zero"><i class="${x.valor < 0 ? 'neg' : ''}" style="width:${Math.abs(x.valor) / max * 50}%"></i></div><b class="${x.valor < 0 ? 'cai' : ''}">${reais(x.valor)}</b></div>`).join('')}</div><p class="sub dica">Conta só os contratos fechados. Renovação e proposta em conversa ficam de fora.</p>`, 'No fim de cada mês') : ''}
+  ${d.cenarios.length ? cxa('Cenários de 2027', lista(d.cenarios.map((x) => item(x.titulo, x.texto, x.extra, /^-/.test(x.extra) ? 'u' : 'o')), ''), 'Caixa em dezembro') : ''}
+  ${d.riscos.length ? cxa('Pontos de atenção', lista(d.riscos.slice(0, 3).map((x) => item(x.t, x.s, x.q)), '') + dobra(`Ver os outros (${d.riscos.length - 3})`, d.riscos.slice(3).map((x) => item(x.t, x.s, x.q))), 'Prioridade alta') : ''}${linksArea(d.links)}</div></div>`;
+}
+const FUNIL = ['Lead novo', 'Em conversa', 'Proposta enviada', 'Negociação / contrato'];
+function tCRM(d) {
+  const hoje = iso(mais(0)), et = (x) => FUNIL.findIndex((f) => semAcento(x.etapa).startsWith(semAcento(f).slice(0, 8))), ativo = (x) => /^cliente ativo/i.test(x.etapa), minha = (x) => /mari/i.test(x.quem);
+  const dias = (x) => (x.ultima ? Math.round((new Date(hoje) - new Date(x.ultima)) / 864e5) : null), quando = (x) => { const n = dias(x); return n === null ? '' : n <= 0 ? 'hoje' : pl(n, 'dia', 'dias') + ' sem conversa'; };
+  const nome = (x) => (x.empresa && x.empresa !== x.nome ? `${x.nome ? x.nome + ' · ' : ''}${x.empresa}` : x.nome), bts = (x) => (x.fone ? lig('https://wa.me/' + x.fone, 'Conversa') : '') + lig(x.cartao, 'Trello');
+  const li = (x) => item(nome(x), x.proximo || x.resumo, quando(x), (dias(x) || 0) > 14 ? 'u' : 'l', bts(x)), ord = (a, b) => ((a.ultima || '9') < (b.ultima || '9') ? -1 : 1);
+  const L = d.contatos, f = L.filter((x) => et(x) >= 0), vez = f.filter(minha).sort(ord), at = L.filter(ativo), atv = at.filter((x) => minha(x) && x.proximo).sort(ord), dep = L.filter((x) => /follow|parado/i.test(x.etapa) && !/arquivado/i.test(x.etapa)), per = L.filter((x) => /^perdido/i.test(x.etapa));
+  return `<div class="kpi q">${kpi('No funil', f.length, 'do contato à negociação')}${kpi('Esperando você', vez.length, 'conversas do funil', vez.length ? 'cai' : '')}${kpi('Clientes ativos', at.length, 'segundo o Trello')}${kpi('Para retomar', dep.length, 'follow-up e parados')}</div>
+  ${d.semTrello ? '<p class="aviso">Não consegui ler o Trello. As etapas abaixo são as da planilha.</p>' : ''}
+  ${cxa('Esperando você', lista(vez.map(li), 'Ninguém esperando você.'), 'Quem está há mais tempo primeiro')}
+  <div class="et">${FUNIL.map((n, i) => { const l = f.filter((x) => et(x) === i); return `<section class="cx"><h2>${n}<span>${l.length}</span></h2>${l.map((x) => `<div class="ct"><b>${e(nome(x))}</b><small>${e([x.servico, x.valor].filter(Boolean).join(' · '))}</small>${minha(x) ? '<span class="tag u">Sua vez</span>' : x.quem ? `<span class="tag l">Com ${e(x.quem)}</span>` : ''}</div>`).join('') || '<p class="vazio">Ninguém aqui.</p>'}</section>`; }).join('')}</div>
+  <div class="g ga"><div class="col">${cxa('Clientes ativos: o que falta de você', lista(atv.map(li), 'Nada pendente.') + dobra(`Todos os clientes ativos (${at.length})`, at.map(li)))}</div>
+  <div class="col">${cxa('Para retomar', lista(dep.slice(0, 4).map(li), 'Ninguém para retomar.') + dobra(`Ver os outros (${Math.max(0, dep.length - 4)})`, dep.slice(4).map(li)))}${per.length ? cxa('Por que não fecharam', dobra(`Ver ${pl(per.length, 'contato perdido', 'contatos perdidos')}`, per.map((x) => item(nome(x), x.resumo)))) : ''}${linksArea(d.links)}</div></div>
+  <p class="sub dica">Etapas lidas do Trello agora. Conversas e próximos passos vêm da planilha${d.atualizado ? `, atualizada até ${dm(d.atualizado)}` : ''}.${d.difere ? ` ${pl(d.difere, 'contato está', 'contatos estão')} em etapa diferente na planilha: vale a do Trello.` : ''}</p>`;
+}
+function tProdutividade(d) {
+  const todos = [...new Set(d.projetos.flatMap((p) => Object.keys(p.m)))].sort(), tem = (m, i) => d.projetos.some((p) => (p.m[m] || [])[i] > 0), duas = todos.filter((m) => tem(m, 0) && tem(m, 1)), comH = todos.filter((m) => tem(m, 0) || tem(m, 1));
+  const per = est.periodo && comH.includes(est.periodo) ? est.periodo : 'duas', ms = per === 'duas' ? (duas.length ? duas : comH) : [per];
+  const P = d.projetos.map((p) => { const s = [0, 1, 2].map((i) => ms.reduce((t, m) => t + ((p.m[m] || [])[i] || 0), 0)); return { ...p, a: s[0], b: s[1], h: s[0] + s[1], r: s[2] }; });
+  const cl = P.filter((p) => p.tipo === 'cliente' && p.h).sort((a, b) => b.h - a.h), soma = (l, k) => l.reduce((t, p) => t + p[k], 0), sem = P.find((p) => p.id === 'sem') || { h: 0 }, neg = P.filter((p) => p.tipo === 'negocio' && p.h), tot = soma(cl, 'h') + soma(neg, 'h') + sem.h, max = Math.max(1, ...cl.map((p) => p.h)), pagos = cl.filter((p) => p.r);
+  const orfa = soma(P.filter((p) => p.tipo === 'cliente' && !p.h), 'r') + ms.reduce((t, m) => t + (d.outras[m] || 0), 0), ph = (p) => p.r / p.h, corR = (v) => (!d.tabela ? 'l' : v >= d.tabela ? 'o' : 'u');
+  const barra = (p) => `<div class="hb" tabindex="0" data-dica="Mari ${p.a}h, Letícia ${p.b}h"><i class="s1" style="width:${p.a / max * 100}%"></i><i class="s2" style="width:${p.b / max * 100}%"></i></div>`, rot = ms.length > 1 ? `${mesNome(ms[0])} a ${mesNome(ms.at(-1))}` : mesNome(ms[0] || '');
+  return `<div class="tabs" role="group" aria-label="Período"><button class="op ${per === 'duas' ? 'on' : ''}" data-per="duas">${duas.length > 1 ? `${mesNome(duas[0])} a ${mesNome(duas.at(-1))}` : 'Tudo'}</button>${comH.map((m) => `<button class="op ${per === m ? 'on' : ''}" data-per="${m}">${mesNome(m)}</button>`).join('')}</div>
+  <div class="kpi q">${kpi('Horas anotadas', tot + 'h', `${soma(P, 'a')}h suas e ${soma(P, 'b')}h da Letícia`)}${kpi('Média por hora', pagos.length ? reais(soma(pagos, 'r') / soma(pagos, 'h')) : 'n/d', d.tabela ? `sua tabela é ${reais(d.tabela)}` : 'só projetos com receita')}${kpi('Sem projeto anotado', sem.h + 'h', tot ? Math.round(sem.h / tot * 100) + '% do total' : '', sem.h / (tot || 1) > 0.1 ? 'cai' : '')}${kpi('Vendas e organização', soma(neg, 'h') + 'h', neg.map((p) => `${p.h}h ${p.id === 'bni' ? 'BNI e propostas' : 'internas'}`).join(', '))}</div>
+  ${cxa('Horas e valor por hora de cada projeto', `${LEG('Mari', 'Letícia')}<div class="prs">${cl.map((p) => `<div class="pr"><div><b>${e(p.nome)}</b><small>${p.r ? reais(p.r) + ' recebidos' : e(p.obs || 'Nada recebido no período')}</small></div>${barra(p)}<span class="hh">${p.h}h</span><span class="tag ${p.r ? corR(ph(p)) : 'l'}">${p.r ? reais(ph(p)) + '/h' : 'sem receita'}</span></div>`).join('') || '<p class="vazio">Nenhuma hora neste período.</p>'}</div>`, rot)}
+  <div class="g ga"><div class="col">${cxa('Como ler', `<ul class="ler"><li>Valor por hora é o que entrou no período dividido pelas horas das duas. Quem paga por trimestre ou parcelado oscila de um mês para o outro.</li><li>As suas horas são blocos planejados, não cronometrados.</li><li>${sem.h ? `${sem.h}h estão sem o nome do cliente, então o valor por hora real é menor que o mostrado.` : 'Todas as horas têm projeto.'}</li>${orfa ? `<li>${reais(orfa)} entraram de projetos sem hora anotada.</li>` : ''}</ul>`)}</div>
+  <div class="col">${d.soltas.length ? cxa('Horas sem projeto', lista(d.soltas.map(([t, n]) => item(t, '', n + 'h')), ''), 'Em todo o período') : ''}${linksArea(d.links)}</div></div>
+  <p class="sub dica">${d.falhas.length ? `Não consegui ler: ${e(d.falhas.join(', '))}. ` : ''}${d.fim.planner ? `Planner lido até ${dm(d.fim.planner)}. ` : ''}${d.fim.mari ? `Seu timesheet vai até ${dm(d.fim.mari)}` : ''}${d.fim.leticia ? ` e o da Letícia até ${dm(d.fim.leticia)}.` : ''}</p>`;
+}
 const icone = (k) => `<svg class="icm" viewBox="0 0 24 24" aria-hidden="true">${(ICONES[k] || ICONES.marca)[1]}</svg>`;
 function saudacao() { const h = new Date().getHours(); return `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Mari`; }
 const hojeExtenso = () => { const d = new Date(); return `${['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][d.getDay()]}, ${d.getDate()} de ${MES[d.getMonth()]}`; };
 const mesLongo = (m) => { const i = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'].indexOf(String(m).slice(0, 3)); return i < 0 ? '' : MES[i]; };
 function tMeta(m) { return `<section class="me"><span class="mi">${icone(m.icone)}</span><b>${e(m.frase)}</b><small>${[e(m.andamento), m.prazo ? 'até ' + dm(m.prazo) + '/' + m.prazo.slice(0, 4) : ''].filter(Boolean).join(' · ')}</small><div class="barra" role="img" aria-label="${e(m.pct)}% feito"><i style="width:${Number(m.pct) || 0}%"></i></div><button class="lk" data-meta="${e(m.id)}">Editar</button></section>`; }
 function tEntrada() {
-  const x = est.entrada, n = x?.numeros || {}, esp = est.erroEntrada ? 'n/d' : '…', v = (a) => (x ? (a === '' || a === null || a === undefined ? 'n/d' : e(a)) : esp);
+  const x = est.entrada, n = x?.numeros || {}, esp = est.erroEntrada ? 'n/d' : 'Lendo…', v = (a) => (x ? (a === '' || a === null || a === undefined ? 'n/d' : e(a)) : esp);
   const num = (t, a, s) => `<div><span>${t}</span><strong>${a}</strong><small>${s}</small></div>`;
   const falta = CLIENTES.flatMap((c) => postsDe(c.id)).filter((p) => naSemana(p) && p.status !== 'aprovado').length;
   const area = (t, s, u) => { const f = u && u[0] !== '#'; return u ? `<a href="${e(u)}" ${f ? 'target="_blank" rel="noopener"' : ''}><b>${t}${f ? ' ↗' : ''}</b><span>${s}</span></a>` : `<div><b>${t}</b><span>${s}</span></div>`; };
@@ -131,14 +204,14 @@ function tEntrada() {
   return `<div class="ent"><div class="marca"><i class="logo">${ESTRELA}</i>StudioLuz</div><header class="top"><div><h1>${saudacao()}</h1><p class="sub">${hojeExtenso()}</p></div></header>
   ${est.erroEntrada ? `<p class="aviso" role="status">Não consegui ler os números: ${e(est.erroEntrada)} <button class="lk" data-a="recarregar">Tentar de novo</button></p>` : ''}
   <section class="num" aria-label="Números da empresa">${num('Valor da sua hora', x && !n.hora ? 'A definir' : v(n.hora), x && !n.hora ? 'falta aprovar a conta' : 'mínimo para cobrar')}${num('Faturamento do último mês', v(n.faturado), mesLongo(n.faturadoMes))}${num('Previsto para o mês que vem', v(n.previsto), 'só o que está combinado')}${num('Clientes ativos', v(n.clientes), 'segundo o CRM')}</section>
-  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), seguro(L.gestao))}${area('Minha trilha', 'Em preparo', '')}${area('Financeiro', 'Abre a planilha', seguro(L.financeiro))}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), seguro(L.crm))}</nav>
+  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), seguro(L.gestao))}${area('Minha trilha', 'Em preparo', '')}${area('Financeiro', 'Caixa, notas e a receber', '#financeiro')}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), '#crm')}${area('Produtividade', 'Horas e valor por projeto', '#produtividade')}</nav>
   <div class="cab"><h2>Minhas metas</h2></div><div class="mur">${(x?.metas || []).map(tMeta).join('')}<button class="me nova" data-meta="nova" ${x ? '' : 'disabled'}><span class="mi">+</span><b>Nova meta</b><small>Uma frase, um ícone e um prazo</small></button></div></div>`;
 }
 function tFormMeta() {
   const m = est.meta, op = (k) => `<label class="oi" title="${ICONES[k][0]}"><input type="radio" name="icone" value="${k}" ${k === (m.icone || 'marca') ? 'checked' : ''}>${icone(k)}<span>${ICONES[k][0]}</span></label>`;
   return `<div class="veu" data-a="fecharMeta"></div><form class="gav fm" id="fmeta" role="dialog" aria-modal="true" aria-label="Meta"><h1>${m.id ? 'Editar meta' : 'Nova meta'}</h1><div class="rol">
-  <label for="mf">Minha meta</label><input id="mf" name="frase" maxlength="120" required value="${e(m.frase)}"><label for="ma">Como está agora</label><input id="ma" name="andamento" maxlength="120" placeholder="Exemplo: 2 de 4 etapas" value="${e(m.andamento)}">
-  <label for="mp">Quanto já foi feito (%)</label><input id="mp" name="pct" type="number" min="0" max="100" value="${e(m.pct || 0)}"><label for="md">Prazo</label><input id="md" name="prazo" type="date" value="${e(m.prazo)}"><fieldset><legend>Ícone</legend>${Object.keys(ICONES).map(op).join('')}</fieldset></div>
+  <label for="mf">Minha meta</label><input id="mf" name="frase" maxlength="120" required value="${e(m.frase)}">${m.auto ? '<p class="sub dica">O andamento desta meta vem sozinho do caixa, na planilha do Financeiro.</p>' : `<label for="ma">Como está agora</label><input id="ma" name="andamento" maxlength="120" placeholder="Exemplo: 2 de 4 etapas" value="${e(m.andamento)}">
+  <label for="mp">Quanto já foi feito (%)</label><input id="mp" name="pct" type="number" min="0" max="100" value="${e(m.pct || 0)}">`}<label for="md">Prazo</label><input id="md" name="prazo" type="date" value="${e(m.prazo)}"><fieldset><legend>Ícone</legend>${Object.keys(ICONES).map(op).join('')}</fieldset></div>
   <p class="aviso" role="status"></p><div class="pe"><button class="bt">Salvar</button>${m.id ? '<button type="button" class="bt s" data-a="retirarMeta">Retirar</button>' : ''}<button type="button" class="bt s" data-a="fecharMeta">Cancelar</button></div></form>`;
 }
 
@@ -242,7 +315,12 @@ function desenhar() {
   const m = location.hash.match(/^#cliente\/(\w+)(?:\/(\w+))?/), c = m && cli(m[1]);
   if ((est.editando && document.querySelector('[data-es]')) || (est.meta && document.getElementById('fmeta'))) return; /* não apaga o que ela está escrevendo */
   const rol = document.querySelector('.rol')?.scrollTop || 0, abertos = [...document.querySelectorAll('.gav details[open]')].map((d) => d.closest('.li').querySelector('input').dataset.k);
-  const social = location.hash === '#social';
+  const social = location.hash === '#social', ar = AREAS[location.hash.slice(1)] ? location.hash.slice(1) : '';
+  if (ar && !c) {
+    const abertas = [...document.querySelectorAll('details.mais[open] summary')].map((s) => s.textContent);
+    $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>StudioLuz</a><a class="nav" href="#social">Social Media</a>${Object.entries(AREAS).map(([k, n]) => `<a class="nav ${k === ar ? 'on' : ''}" href="#${k}">${n}</a>`).join('')}</aside><main>${tArea(ar)}</main></div>`;
+    document.querySelectorAll('details.mais').forEach((d) => { if (abertas.includes(d.querySelector('summary').textContent)) d.open = true; }); document.body.classList.remove('trava'); return;
+  }
   if (!c && !social) { $app.innerHTML = tEntrada() + (est.meta ? tFormMeta() : '') + (est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''); document.body.classList.toggle('trava', !!est.meta); return; }
   $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>StudioLuz</a><a class="nav ${c ? '' : 'on'}" href="#social">Social Media</a>${CLIENTES.map((x) => `<a class="nav ${c === x ? 'on' : ''}" href="#cliente/${x.id}">${e(x.nome)}</a>`).join('')}</aside><main>${c ? '<a class="volta" href="#social">← Social Media</a>' + tCliente(c, m[2] || '') : '<a class="volta" href="#">← Entrada</a>' + tInicio()}</main></div>${est.gaveta ? tGaveta() : ''}${est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''}`;
   document.body.classList.toggle('trava', est.gaveta);
@@ -290,13 +368,14 @@ function pararEdicao() { est.editando = ''; document.querySelectorAll('[data-es]
 async function copiar(b) { try { await navigator.clipboard.writeText(b.dataset.copia); notar('Link copiado.'); } catch { prompt('Copie o link:', b.dataset.copia); } }
 const fechar = () => { est.gaveta = false; est.aviso = ''; desenhar(); };
 $app.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado],[data-meta]'); if (!b || b.disabled) return;
+  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado],[data-meta],[data-per]'); if (!b || b.disabled) return;
   if (b.dataset.ja) return jaEsta(b.dataset.ja);
   if (b.dataset.copia) return copiar(b);
+  if (b.dataset.per) { est.periodo = b.dataset.per; return desenhar(); }
   if (b.dataset.meta) return abrirMeta(b.dataset.meta);
   if (b.dataset.recado) return est.ocupada ? null : virarIdeia(b.dataset.recado, b.dataset.cli);
   if (b.dataset.ideia) return est.ocupada ? null : decidir(b.dataset.ideia, b.dataset.sit);
-  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, fecharMeta, retirarMeta: () => salvarMeta('retirada'), recarregar: carregarEntrada, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
+  ({ gaveta: () => { est.gaveta = true; est.marcados = null; desenhar(); document.querySelector('.gav .bt.s').focus(); }, fechar: () => !est.enviando && fechar(), enviar, lerArea: () => carregarArea(location.hash.slice(1), true), fecharMeta, retirarMeta: () => salvarMeta('retirada'), recarregar: carregarEntrada, salvarEstrategia, cancelar: pararEdicao, editar: () => { est.editando = location.hash.split('/')[1]; desenhar(); }, todas: () => { est.todas = !est.todas; desenhar(); } })[b.dataset.a]();
 });
 $app.addEventListener('change', (ev) => {
   const t = ev.target;
@@ -306,4 +385,4 @@ $app.addEventListener('change', (ev) => {
 $app.addEventListener('submit', (ev) => { ev.preventDefault(); if (ev.target.id === 'fmeta') return salvarMeta('ativa'); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (est.meta) fecharMeta(); else if (est.gaveta && !est.enviando) fechar(); });
 addEventListener('hashchange', () => { scrollTo(0, 0); if (est.meta) fecharMeta(); if (est.editando) pararEdicao(); else desenhar(); });
-desenhar(); carregarPonte(); CLIENTES.forEach(carregarCliente);
+desenhar(); if (localStorage.getItem('central-codigo')) carregarEntrada(); carregarPonte(); CLIENTES.forEach(carregarCliente);
