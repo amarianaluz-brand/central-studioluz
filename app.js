@@ -120,7 +120,7 @@ const ICONES = {
   viagem: ['Viagem', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.500 3 3.500 15 0 18M12 3c-3.500 3-3.500 15 0 18"/>'], amor: ['Vida', '<path d="M12 20S3.500 15 3.500 8.800A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.400C20.500 15 12 20 12 20Z"/>'],
 };
 /* ---------- painéis das áreas ---------- */
-const AREAS = { trilha: 'Minha trilha', financeiro: 'Financeiro', crm: 'CRM', produtividade: 'Produtividade' };
+const AREAS = { trilha: 'Minha trilha', infoprodutos: 'Infoprodutos', financeiro: 'Financeiro', crm: 'CRM', produtividade: 'Produtividade' };
 const reais = (n) => (n < 0 ? '-' : '') + 'R$ ' + Math.abs(Math.round(n)).toLocaleString('pt-BR');
 const kpi = (t, v, s, k = '') => `<div class="cx"><span>${t}</span><strong>${v}</strong><small class="${k}">${s}</small></div>`;
 const cxa = (t, corpo, nota = '') => `<section class="cx"><div class="cab"><h2>${t}</h2><span>${nota}</span></div>${corpo}</section>`;
@@ -138,8 +138,25 @@ async function carregarArea(k, novo) {
 }
 function tArea(k) {
   const a = est.areas[k]; if (est.ponte && !a) { est.areas[k] = { lendo: true }; carregarArea(k); }
-  const corpo = a?.erro ? `<section class="cx"><p class="vazio">Não consegui ler os dados: ${e(a.erro)}</p></section>` : a?.dados ? { trilha: tTrilha, financeiro: tFinanceiro, crm: tCRM, produtividade: tProdutividade }[k](a.dados) : `<section class="cx"><p class="vazio">Lendo as planilhas…${k === 'produtividade' ? ' Este painel pode levar até meio minuto.' : ''}</p></section>`;
-  return `<a class="volta" href="#">← Entrada</a><header class="top"><div><h1>${AREAS[k]}</h1><p class="sub">${{ trilha: 'Estudos do trabalho: assista e mande o áudio com o que aprendeu.', financeiro: 'Só da empresa e só para consulta.', crm: 'Do primeiro contato ao contrato.', produtividade: 'Horas de cada projeto e quanto ele paga por hora.' }[k]}</p></div><button class="bt s" data-a="lerArea" ${a?.lendo ? 'disabled' : ''}>${a?.lendo ? 'Lendo…' : 'Atualizar'}</button></header>${corpo}`;
+  const corpo = a?.erro ? `<section class="cx"><p class="vazio">Não consegui ler os dados: ${e(a.erro)}</p></section>` : a?.dados ? { trilha: tTrilha, infoprodutos: tInfo, financeiro: tFinanceiro, crm: tCRM, produtividade: tProdutividade }[k](a.dados) : `<section class="cx"><p class="vazio">Lendo as planilhas…${k === 'produtividade' ? ' Este painel pode levar até meio minuto.' : ''}</p></section>`;
+  return `<a class="volta" href="#">← Entrada</a><header class="top"><div><h1>${AREAS[k]}</h1><p class="sub">${{ trilha: 'Estudos do trabalho: assista e mande o áudio com o que aprendeu.', infoprodutos: 'O andamento de cada cliente e o que falta você fazer.', financeiro: 'Só da empresa e só para consulta.', crm: 'Do primeiro contato ao contrato.', produtividade: 'Horas de cada projeto e quanto ele paga por hora.' }[k]}</p></div><button class="bt s" data-a="lerArea" ${a?.lendo ? 'disabled' : ''}>${a?.lendo ? 'Lendo…' : 'Atualizar'}</button></header>${corpo}`;
+}
+/* ---------- Infoprodutos ---------- */
+function tInfo(d) {
+  return `<div class="g ga">${d.projetos.map((p) => {
+    const T = d.tarefas.filter((t) => t.projeto === p.id), ok = T.filter((t) => t.situacao === 'feita').length, etapas = [...new Set(T.map((t) => t.etapa))], pc = p.total ? Math.round(p.feitos / p.total * 100) : 0;
+    return `<div class="col"><section class="cx"><div class="cab"><h2>${e(p.nome)}</h2><span>${e(p.projeto || '')}</span></div>${p.erro ? '<p class="vazio">Não consegui ler as respostas dela agora.</p>' : `<p class="pct"><strong>${pc}%</strong> da trilha preenchida</p><div class="barra" role="img" aria-label="${pc}% da trilha preenchida"><i style="width:${pc}%"></i></div><p class="sub dica">${p.feitos} de ${pl(p.total, 'exercício', 'exercícios')}. ${p.ultima ? 'Última resposta em ' + dm(p.ultima.slice(0, 10)) + '.' : 'Ela ainda não começou.'}</p>${dobra('Ver por dia', p.dias.map((x) => item(x.titulo, x.extra ? 'Sem prazo, fora da porcentagem' : '', `${x.feitos} de ${x.total}`, x.feitos === x.total ? 'o' : 'l')))}`}<div class="acs lks">${p.links.map(([t, u]) => lig(u, t)).join('')}</div></section>
+    <section class="cx"><div class="cab"><h2>Suas tarefas</h2><span>${ok} de ${T.length}</span></div>${etapas.map((x) => `<h3>${e(x)}</h3><ul class="chk">${T.filter((t) => t.etapa === x).map((t) => `<li><label class="${t.situacao === 'feita' ? 'ok' : ''}"><input type="checkbox" data-tarefa="${e(t.id)}" ${t.situacao === 'feita' ? 'checked' : ''}><span>${e(t.tarefa)}</span></label><button class="lk" data-tira="${e(t.id)}" aria-label="Retirar: ${e(t.tarefa)}">Retirar</button></li>`).join('')}</ul>`).join('')}
+    <form class="ntar" data-projeto="${p.id}"><label class="oculto" for="nt-${p.id}">Nova tarefa</label><input id="nt-${p.id}" name="tarefa" maxlength="160" placeholder="Nova tarefa" required><label class="oculto" for="ne-${p.id}">Etapa</label><select id="ne-${p.id}" name="etapa">${[...new Set([...etapas, 'Outras'])].map((x) => `<option>${e(x)}</option>`).join('')}</select><button class="bt s">Adicionar</button></form></section></div>`;
+  }).join('')}</div>`;
+}
+async function mudarTarefa(id, situacao) {
+  const d = est.areas.infoprodutos.dados, t = d.tarefas.find((x) => x.id === id), antes = t.situacao; if (situacao === 'retirada') d.tarefas = d.tarefas.filter((x) => x !== t); else t.situacao = situacao; desenhar();
+  try { await ponte('infoTarefa', { id, situacao }); if (situacao === 'retirada') notar('Tarefa retirada. Ela continua guardada na planilha.'); } catch (x) { if (situacao === 'retirada') d.tarefas.push(t); else t.situacao = antes; notar('Não salvou: ' + x.message); }
+}
+async function novaTarefa(f) {
+  const b = f.querySelector('button'), projeto = f.dataset.projeto; b.disabled = true; b.textContent = 'Salvando…';
+  try { est.areas.infoprodutos.dados.tarefas = (await ponte('infoNova', { ...Object.fromEntries(new FormData(f)), projeto })).tarefas; f.remove(); notar('Tarefa adicionada.'); } catch (x) { b.disabled = false; b.textContent = 'Adicionar'; notar('Não salvou: ' + x.message); }
 }
 /* ---------- Minha trilha ---------- */
 const PERGUNTAS = ['Qual foi a ideia principal, nas suas palavras?', 'Qual é o passo a passo?', 'O que serve para a Karla? E para a Juliana?', 'Com o que você não concorda?', 'O que precisamos fazer por causa desta aula?'];
@@ -244,7 +261,7 @@ function tEntrada() {
   return `<div class="ent"><div class="marca"><i class="logo">${ESTRELA}</i>StudioLuz</div><header class="top"><div><h1>${saudacao()}</h1><p class="sub">${hojeExtenso()}</p></div></header>
   ${est.erroEntrada ? `<p class="aviso" role="status">Não consegui ler os números: ${e(est.erroEntrada)} <button class="lk" data-a="recarregar">Tentar de novo</button></p>` : ''}
   <section class="num" aria-label="Números da empresa">${num('Valor da sua hora', x && !n.hora ? 'A definir' : v(n.hora), x && !n.hora ? 'falta aprovar a conta' : 'mínimo para cobrar')}${num('Faturamento do último mês', v(n.faturado), mesLongo(n.faturadoMes))}${num('Previsto para o mês que vem', v(n.previsto), 'só o que está combinado')}${num('Clientes ativos', v(n.clientes), 'segundo o Trello')}</section>
-  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), seguro(L.gestao))}${area('Minha trilha', x ? (x.trilha ? `${x.trilha.vistas} de ${pl(x.trilha.total, 'aula vista', 'aulas vistas')}` : 'n/d') : esp, '#trilha')}${area('Financeiro', 'Caixa, notas e a receber', '#financeiro')}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), '#crm')}${area('Produtividade', 'Horas e valor por projeto', '#produtividade')}</nav>
+  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), seguro(L.gestao))}${area('Minha trilha', x ? (x.trilha ? `${x.trilha.vistas} de ${pl(x.trilha.total, 'aula vista', 'aulas vistas')}` : 'n/d') : esp, '#trilha')}${area('Infoprodutos', 'Karla e Juliana', '#infoprodutos')}${area('Financeiro', 'Caixa, notas e a receber', '#financeiro')}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), '#crm')}${area('Produtividade', 'Horas e valor por projeto', '#produtividade')}</nav>
   <div class="cab"><h2>Minhas metas</h2></div><div class="mur">${(x?.metas || []).map(tMeta).join('')}<button class="me nova" data-meta="nova" ${x ? '' : 'disabled'}><span class="mi">+</span><b>Nova meta</b><small>Uma frase, um ícone e um prazo</small></button></div></div>`;
 }
 function tFormMeta() {
@@ -357,7 +374,7 @@ function desenhar() {
   const rol = document.querySelector('.rol')?.scrollTop || 0, abertos = [...document.querySelectorAll('.gav details[open]')].map((d) => d.closest('.li').querySelector('input').dataset.k);
   const social = location.hash === '#social', ar = AREAS[location.hash.slice(1)] ? location.hash.slice(1) : '';
   if (ar && !c) {
-    if (ar === 'trilha' && document.getElementById('festudo')?.contains(document.activeElement)) return; /* não apaga o que ela está escrevendo */
+    if (document.activeElement?.closest('#festudo,.ntar')) return; /* não apaga o que ela está escrevendo */
     const abertas = [...document.querySelectorAll('details.mais[open] summary')].map((s) => s.textContent);
     $app.innerHTML = `<div class="app"><aside class="side"><a class="marca" href="#"><i class="logo">${ESTRELA}</i>StudioLuz</a><a class="nav" href="#social">Social Media</a>${Object.entries(AREAS).map(([k, n]) => `<a class="nav ${k === ar ? 'on' : ''}" href="#${k}">${n}</a>`).join('')}</aside><main>${tArea(ar)}</main></div>${est.nota ? `<p class="nota" role="status">${e(est.nota)}</p>` : ''}`;
     document.querySelectorAll('details.mais').forEach((d) => { if (abertas.includes(d.querySelector('summary').textContent)) d.open = true; }); document.body.classList.remove('trava'); return;
@@ -409,9 +426,10 @@ function pararEdicao() { est.editando = ''; document.querySelectorAll('[data-es]
 async function copiar(b) { try { await navigator.clipboard.writeText(b.dataset.copia); notar('Link copiado.'); } catch { prompt('Copie o link:', b.dataset.copia); } }
 const fechar = () => { est.gaveta = false; est.aviso = ''; desenhar(); };
 $app.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado],[data-meta],[data-per],[data-aula],[data-trilha]'); if (!b || b.disabled) return;
+  const b = ev.target.closest('[data-a],[data-ja],[data-ideia],[data-copia],[data-recado],[data-meta],[data-per],[data-aula],[data-trilha],[data-tira]'); if (!b || b.disabled) return;
   if (b.dataset.ja) return jaEsta(b.dataset.ja);
   if (b.dataset.copia) return copiar(b);
+  if (b.dataset.tira) return mudarTarefa(b.dataset.tira, 'retirada');
   if (b.dataset.aula) { est.aula = b.dataset.aula; desenhar(); return scrollTo(0, 0); }
   if (b.dataset.trilha) { est.trilha = b.dataset.trilha; est.aula = ''; return desenhar(); }
   if (b.dataset.per) { est.periodo = b.dataset.per; return desenhar(); }
@@ -423,10 +441,11 @@ $app.addEventListener('click', (ev) => {
 $app.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset.k) { est.marcados[t.checked ? 'add' : 'delete'](t.dataset.k); desenhar(); document.querySelector(`[data-k="${CSS.escape(t.dataset.k)}"]`).focus(); }
+  if (t.dataset.tarefa) return mudarTarefa(t.dataset.tarefa, t.checked ? 'feita' : '');
   if (t.id === 'arqAudio' && t.files[0]) { const f = t.files[0]; est.grav = { id: aulaAtual().id, s: 0 }; pronto(est.grav, f, f.name); }
   if (t.name === 'lista') { est.lista = t.value; desenhar(); }
 });
-$app.addEventListener('submit', (ev) => { ev.preventDefault(); if (ev.target.id === 'fmeta') return salvarMeta('ativa'); if (ev.target.id === 'festudo') return novoEstudo(ev.target); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
+$app.addEventListener('submit', (ev) => { ev.preventDefault(); if (ev.target.id === 'fmeta') return salvarMeta('ativa'); if (ev.target.id === 'festudo') return novoEstudo(ev.target); if (ev.target.matches('.ntar')) return novaTarefa(ev.target); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (est.meta) fecharMeta(); else if (est.gaveta && !est.enviando) fechar(); });
 addEventListener('hashchange', () => { scrollTo(0, 0); if (est.meta) fecharMeta(); if (est.editando) pararEdicao(); else desenhar(); });
 desenhar(); if (localStorage.getItem('central-codigo')) carregarEntrada(); carregarPonte(); CLIENTES.forEach(carregarCliente);
