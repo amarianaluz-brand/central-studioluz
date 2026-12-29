@@ -12,7 +12,7 @@ const ESTRELA = '<svg viewBox="200 0 640 710" fill="#fff" aria-hidden="true"><pa
 const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const mais = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
-const dm = (s) => s.slice(8) + '/' + s.slice(5, 7);
+const dm = (s) => { const x = String(s ?? ''); return e(x.slice(8) + '/' + x.slice(5, 7)); };
 const pl = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
 const cli = (id) => CLIENTES.find((c) => c.id === id);
 const urlApp = (c) => BASE + c.repo + '/';
@@ -44,6 +44,8 @@ async function carregarCliente(c) {
   } catch { est.dados[c.id] = { erro: true, posts: [], recados: [], perfil: {} }; }
   desenhar();
 }
+/* os apps dos clientes só são lidos depois que a ponte aceita o código */
+function carregarClientes() { if (est.lendoClientes) return; est.lendoClientes = true; CLIENTES.forEach(carregarCliente); }
 async function ponte(acao, extra = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 90000);
   const r = await fetch(PONTE_URL, { signal: c.signal, method: 'POST', body: JSON.stringify({ codigo: localStorage.getItem('central-codigo') || '', acao, ...extra }) });
@@ -60,8 +62,8 @@ async function lerMedia() { try { est.media = (await ponte('produtividade')).dad
 async function copiarHoras() { est.ts = {}; try { est.ts = (await ponte('timesheet')).timesheet || {}; } catch (x) { est.ts = { erro: x.message }; } if (location.hash === '#produtividade') desenhar(); }
 async function carregarPonte() {
   if (!PONTE_URL && !window.PONTE_TESTE) { est.erroPonte = 'desligada'; return desenhar(); }
-  try { est.ponte = await ponte('painel'); est.erroPonte = ''; if (!est.entrada) carregarEntrada(); }
-  catch (x) { est.erroPonte = x.message; }
+  try { est.ponte = await ponte('painel'); est.erroPonte = ''; if (!est.entrada) carregarEntrada(); carregarClientes(); }
+  catch (x) { est.erroPonte = x.message; if (x.message !== 'codigo') carregarClientes(); }
   desenhar();
 }
 const carregando = () => CLIENTES.some((c) => c.repo && !est.dados[c.id]);
@@ -550,4 +552,4 @@ $app.addEventListener('input', (ev) => { if (ev.target.id === 'cxt') est.rasc = 
 $app.addEventListener('submit', (ev) => { ev.preventDefault(); if (ev.target.id === 'fcaixa') return guardarTexto(); if (ev.target.id === 'fmeta') return salvarMeta('ativa'); if (ev.target.id === 'festudo') return novoEstudo(ev.target); if (ev.target.matches('.ntar')) return novaTarefa(ev.target); localStorage.setItem('central-codigo', document.getElementById('cod').value.trim()); est.erroPonte = ''; est.ponte = null; $app.innerHTML = '<p class="vazio" style="padding:40px">Entrando…</p>'; carregarPonte(); });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (est.meta) fecharMeta(); else if (est.gaveta && !est.enviando) fechar(); });
 addEventListener('hashchange', () => { scrollTo(0, 0); if (est.meta) fecharMeta(); if (est.editando) pararEdicao(); else desenhar(); });
-desenhar(); if (localStorage.getItem('central-codigo')) carregarEntrada(); carregarPonte(); CLIENTES.forEach(carregarCliente);
+desenhar(); if (localStorage.getItem('central-codigo')) carregarEntrada(); carregarPonte();
