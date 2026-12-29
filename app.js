@@ -124,7 +124,7 @@ const ICONES = {
   viagem: ['Viagem', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.500 3 3.500 15 0 18M12 3c-3.500 3-3.500 15 0 18"/>'], amor: ['Vida', '<path d="M12 20S3.500 15 3.500 8.800A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.400C20.500 15 12 20 12 20Z"/>'],
 };
 /* ---------- painéis das áreas ---------- */
-const AREAS = { gestao: 'Gestão', rebrand: 'Rebrand', trilha: 'Estudos', infoprodutos: 'Infoprodutos', financeiro: 'Financeiro', crm: 'CRM', produtividade: 'Produtividade', caixa: 'Caixa de ideias', gravacoes: 'Gravações' };
+const AREAS = { gestao: 'Gestão', planejamento: 'Planejamento 2027', rebrand: 'Rebrand', trilha: 'Estudos', infoprodutos: 'Infoprodutos', financeiro: 'Financeiro', crm: 'CRM', produtividade: 'Produtividade', caixa: 'Caixa de ideias', gravacoes: 'Gravações' };
 const reais = (n) => (n < 0 ? '-' : '') + 'R$ ' + Math.abs(Math.round(n)).toLocaleString('pt-BR');
 const kpi = (t, v, s, k = '') => `<div class="cx"><span>${t}</span><strong>${v}</strong><small class="${k}">${s}</small></div>`;
 const cxa = (t, corpo, nota = '') => `<section class="cx"><div class="cab"><h2>${t}</h2><span>${nota}</span></div>${corpo}</section>`;
@@ -135,18 +135,19 @@ const dobra = (t, l) => (l.length ? `<details class="mais"><summary>${t}</summar
 const linksArea = (l) => (l.length ? cxa('Links', l.map((x) => `<div class="lkli"><div><b>${e(x.titulo)}</b><small>${e(x.texto)}</small></div>${lig(x.link)}</div>`).join('')) : '');
 const mesNome = (m) => { const x = String(m); return /^\d{4}-/.test(x) ? MES[+x.slice(5) - 1] : mesLongo(x); };
 const LEG = (a, b) => `<div class="leg"><span><i class="s1"></i>${a}</span><span><i class="s2"></i>${b}</span></div>`;
-/* Rebrand e Estudos leem a mesma aba da planilha */
-const fonte = (k) => (k === 'rebrand' ? 'trilha' : k);
+/* Rebrand e Estudos leem a mesma aba da planilha; o Planejamento usa o caixa do Financeiro */
+const fonte = (k) => ({ rebrand: 'trilha', planejamento: 'financeiro' }[k] || k);
 async function carregarArea(k, novo) {
-  k = fonte(k);
+  const plano = novo && k === 'planejamento'; k = fonte(k);
   est.areas[k] = { lendo: true, dados: est.areas[k]?.dados }; if (novo) desenhar();
+  if (plano) { try { est.ponte = await ponte('painel'); } catch (x) { notar('Não consegui atualizar o plano: ' + x.message); } }
   try { est.areas[k] = { dados: (await ponte(k, novo ? { novo: 1 } : {})).dados }; } catch (x) { est.areas[k] = { erro: x.message }; }
   desenhar();
 }
 function tArea(k) {
   const a = est.areas[fonte(k)]; if (est.ponte && !a) { est.areas[fonte(k)] = { lendo: true }; carregarArea(k); }
-  const corpo = a?.erro ? `<section class="cx"><p class="vazio">Não consegui ler os dados: ${e(a.erro)}</p></section>` : a?.dados ? { gestao: tGestao, trilha: tTrilha, rebrand: (d) => tTrilha(d, true), infoprodutos: tInfo, financeiro: tFinanceiro, crm: tCRM, produtividade: tProdutividade, caixa: tCaixa, gravacoes: tGravacoes }[k](a.dados) : `<section class="cx"><p class="vazio">${k === 'gestao' ? 'Lendo o Trello…' : 'Lendo as planilhas…'}${k === 'produtividade' ? ' Este painel pode levar até meio minuto.' : ''}</p></section>`;
-  return `<a class="volta" href="#">← Entrada</a><header class="top"><div><h1>${AREAS[k]}</h1><p class="sub">${{ gestao: 'O que depende de você, lido do Trello agora.', rebrand: 'Uma decisão por vez, até 4 de janeiro.', trilha: 'Aulas do trabalho: assista e mande o áudio com o que aprendeu.', infoprodutos: 'O andamento de cada cliente e o que falta você fazer.', financeiro: 'Só da empresa e só para consulta.', crm: 'Do primeiro contato ao contrato.', produtividade: 'Horas de cada projeto e quanto ele paga por hora.', caixa: 'Jogue aqui qualquer ideia. A organização vem depois.', gravacoes: 'Uma ideia por dia para gravar você. Dia perdido não vira atraso.' }[k]}</p></div>${k === 'gestao' && seguro(a?.dados?.quadro) ? `<a class="bt" href="${e(a.dados.quadro)}" target="_blank" rel="noopener">Abrir o Trello</a>` : ''}<button class="bt s" data-a="lerArea" ${a?.lendo ? 'disabled' : ''}>${a?.lendo ? 'Lendo…' : 'Atualizar'}</button></header>${corpo}`;
+  const corpo = k === 'planejamento' && est.ponte ? tPlano(a) : a?.erro ? `<section class="cx"><p class="vazio">Não consegui ler os dados: ${e(a.erro)}</p></section>` : a?.dados ? { gestao: tGestao, trilha: tTrilha, rebrand: (d) => tTrilha(d, true), infoprodutos: tInfo, financeiro: tFinanceiro, crm: tCRM, produtividade: tProdutividade, caixa: tCaixa, gravacoes: tGravacoes }[k](a.dados) : `<section class="cx"><p class="vazio">${k === 'gestao' ? 'Lendo o Trello…' : 'Lendo as planilhas…'}${k === 'produtividade' ? ' Este painel pode levar até meio minuto.' : ''}</p></section>`;
+  return `<a class="volta" href="#">← Entrada</a><header class="top"><div><h1>${AREAS[k]}</h1><p class="sub">${{ gestao: 'O que depende de você, lido do Trello agora.', planejamento: 'Crescer sem depender só de você, com férias de verdade em dezembro.', rebrand: 'Uma decisão por vez, até 4 de janeiro.', trilha: 'Aulas do trabalho: assista e mande o áudio com o que aprendeu.', infoprodutos: 'O andamento de cada cliente e o que falta você fazer.', financeiro: 'Só da empresa e só para consulta.', crm: 'Do primeiro contato ao contrato.', produtividade: 'Horas de cada projeto e quanto ele paga por hora.', caixa: 'Jogue aqui qualquer ideia. A organização vem depois.', gravacoes: 'Uma ideia por dia para gravar você. Dia perdido não vira atraso.' }[k]}</p></div>${k === 'gestao' && seguro(a?.dados?.quadro) ? `<a class="bt" href="${e(a.dados.quadro)}" target="_blank" rel="noopener">Abrir o Trello</a>` : ''}<button class="bt s" data-a="lerArea" ${a?.lendo ? 'disabled' : ''}>${a?.lendo ? 'Lendo…' : 'Atualizar'}</button></header>${corpo}`;
 }
 /* ---------- Infoprodutos ---------- */
 function tInfo(d) {
@@ -263,6 +264,27 @@ function tFinanceiro(d) {
   ${d.cenarios.length ? cxa('Cenários de 2027', lista(d.cenarios.map((x) => item(x.titulo, x.texto, x.extra, /^-/.test(x.extra) ? 'u' : 'o')), ''), 'Caixa em dezembro') : ''}
   ${d.riscos.length ? cxa('Pontos de atenção', lista(d.riscos.slice(0, 3).map((x) => item(x.t, x.s, x.q)), '') + dobra(`Ver os outros (${d.riscos.length - 3})`, d.riscos.slice(3).map((x) => item(x.t, x.s, x.q))), 'Prioridade alta') : ''}${linksArea(d.links)}</div></div>`;
 }
+/* ---------- Planejamento 2027 ----------
+   Tudo vem da aba Painel, cliente plano2027. Decisão tomada: trocar o tipo para decidida; encontro feito: encontrofeito. */
+const PLANO = 'plano2027', decisoes = () => [...doPainel(PLANO, 'decisao'), ...doPainel(PLANO, 'decidida')];
+function grafico(l) {
+  const v = l.map((x) => String(x.texto).split(';').map(Number)).filter((x) => x.length === 12 && x.every(Number.isFinite)); if (!v.length) return '';
+  const P = 40000, hi = Math.ceil(Math.max(0, ...v.flat()) / P) * P, lo = Math.floor(Math.min(0, ...v.flat()) / P) * P, X = (i) => 62 + i * 31, Y = (n) => 12 + ((hi - n) / ((hi - lo) || 1)) * 170, g = [];
+  for (let n = hi; n >= lo; n -= P) g.push(`<line class="${n ? '' : 'z'}" x1="62" x2="403" y1="${Y(n)}" y2="${Y(n)}"/><text x="56" y="${Y(n) + 4}" text-anchor="end">${n ? n / 1000 + ' mil' : '0'}</text>`);
+  return `<svg class="linhas" viewBox="0 0 420 208" role="img" aria-label="Caixa mês a mês em cada cenário">${g.join('')}${MES.map((m, i) => `<text x="${X(i)}" y="204" text-anchor="middle">${m.slice(0, 3)}</text>`).join('')}${v.map((s, i) => `<polyline class="c${i}" points="${s.map((n, j) => X(j) + ',' + Y(n).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
+}
+function tPlano(a) {
+  const p = (t) => doPainel(PLANO, t), D = p('decisao').sort((x, y) => (x.extra < y.extra ? -1 : 1)), ok = p('decidida'), C = p('cenario'), E = p('encontro'), feitos = p('encontrofeito'), S = p('sugestao'), cx = a?.dados?.caixa, hoje = iso(mais(0));
+  if (!decisoes().length && !C.length) return '<section class="cx"><p class="vazio">O plano ainda não está na planilha.</p></section>';
+  const dia = (x) => (/^\d{4}-\d\d-\d\d$/.test(x.extra) ? dm(x.extra) : x.extra), linha = (x, cor = 'l') => item(x.titulo, x.texto, dia(x), cor);
+  return `<div class="kpi q">${cx ? kpi('Em caixa', e(cx.valor), e(cx.sub || cx.nome)) : kpi('Em caixa', a?.erro ? 'n/d' : 'Lendo…', a?.erro ? 'não consegui ler' : 'do painel financeiro')}${p('numero').map((x) => kpi(e(x.titulo), e(x.texto), e(x.extra))).join('')}${kpi('Decisões tomadas', `${ok.length} de ${decisoes().length}`, D[0] ? 'a próxima é até ' + dia(D[0]) : 'tudo decidido')}</div>
+  <div class="g ga plano"><div class="col">${C.length ? cxa('Caixa ao longo de 2027', `${grafico(C)}<ul>${C.map((x, i) => { const n = Number(String(x.texto).split(';').pop()); return `<li class="li"><i class="pt c${i}"></i><div><b>${e(x.titulo)}</b></div><b class="${n < 0 ? 'cai' : ''}">${reais(n)}</b></li>`; }).join('')}</ul>`, 'Saldo em dezembro') : ''}
+  ${cxa('Metas por área', lista([...p('meta').map((x) => linha(x, 'o')), ...S.map((x) => linha(x))], 'Nenhuma meta ainda.') + (S.length ? '<p class="sub dica">Ainda são sugestões. Viram metas depois do seu sim.</p>' : ''))}
+  ${cxa('O ano por temporada', lista(p('temporada').map((x) => linha(x)), 'Sem temporadas.'))}</div>
+  <div class="col">${cxa('Decisões que destravam o plano', lista(D.map((x, i) => linha(x, !i || x.extra < hoje ? 'u' : 'l')), 'Tudo decidido.') + dobra(`Já decididas (${ok.length})`, ok.map((x) => linha(x, 'o'))), D.length + ' em aberto')}
+  ${cxa('Encontros da consultoria', lista([...E].map((x, i) => linha(x, i ? 'l' : 'u')), 'Todos feitos.') + dobra(`Já feitos (${feitos.length})`, feitos.map((x) => linha(x, 'o'))), '45 minutos cada')}
+  ${linksArea(p('link'))}</div></div>`;
+}
 /* ---------- Gestão ---------- */
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 function tGestao(d) {
@@ -332,7 +354,7 @@ function tEntrada() {
   return `<div class="ent"><div class="marca"><i class="logo">${ESTRELA}</i>StudioLuz</div><header class="top"><div><h1>${saudacao()}</h1><p class="sub">${hojeExtenso()}</p></div></header>
   ${est.erroEntrada ? `<p class="aviso" role="status">Não consegui ler os números: ${e(est.erroEntrada)} <button class="lk" data-a="recarregar">Tentar de novo</button></p>` : ''}
   <section class="num" aria-label="Números da empresa">${num('Valor da sua hora', x && !n.hora ? 'A definir' : v(n.hora), x && !n.hora ? 'falta aprovar a conta' : 'mínimo para cobrar')}${num('Suas horas na semana', x ? (n.semana ? n.semana.feitas + 'h' : 'n/d') : esp, est.media ? `média de ${est.media.valor}h em ${MES[new Date().getMonth()]}` : 'trabalhadas até hoje')}${num('Último faturamento', v(n.faturado), mesLongo(n.faturadoMes))}${num(x ? 'Previsto em ' + mesLongo(n.previstoMes) : 'Previsto', v(n.previsto), 'só o que está combinado')}${num('Clientes ativos', v(n.clientes), 'segundo o Trello')}</section>
-  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), '#gestao')}${area('Rebrand', x?.rebrand ? `${x.rebrand.vistas} de ${pl(x.rebrand.total, 'decisão tomada', 'decisões tomadas')}` : 'Sua marca nova até 4 de janeiro', '#rebrand')}${area('Estudos', x ? (x.rebrand && x.trilha ? `${x.trilha.vistas} de ${pl(x.trilha.total, 'aula vista', 'aulas vistas')}` : 'Aulas e áudios') : esp, '#trilha')}${area('Infoprodutos', 'Karla e Juliana', '#infoprodutos')}${area('Financeiro', 'Caixa, notas e a receber', '#financeiro')}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), '#crm')}${area('Produtividade', 'Horas e valor por projeto', '#produtividade')}${area('Caixa de ideias', x?.caixa ? pl(x.caixa, 'ideia para olhar', 'ideias para olhar') : 'Mande áudio, texto ou print', '#caixa')}${area('Gravações', x?.gravou ? 'Hoje já está feito' : 'Uma ideia para gravar hoje', '#gravacoes')}</nav>
+  <nav class="ars" aria-label="Áreas">${area('Social Media', carregando() ? 'Buscando os apps…' : falta ? pl(falta, 'post sem aprovação', 'posts sem aprovação') : 'Tudo aprovado na semana', '#social')}${area('Gestão', qt(x?.prazos, 'prazo até ' + dm(iso(mais(8))), 'prazos até ' + dm(iso(mais(8))) + ', com atrasados', 'Nada com prazo até ' + dm(iso(mais(8)))), '#gestao')}${area('Planejamento 2027', est.ponte ? `${doPainel(PLANO, 'decidida').length} de ${pl(decisoes().length, 'decisão tomada', 'decisões tomadas')}` : 'Metas, caixa e decisões', '#planejamento')}${area('Rebrand', x?.rebrand ? `${x.rebrand.vistas} de ${pl(x.rebrand.total, 'decisão tomada', 'decisões tomadas')}` : 'Sua marca nova até 4 de janeiro', '#rebrand')}${area('Estudos', x ? (x.rebrand && x.trilha ? `${x.trilha.vistas} de ${pl(x.trilha.total, 'aula vista', 'aulas vistas')}` : 'Aulas e áudios') : esp, '#trilha')}${area('Infoprodutos', 'Karla e Juliana', '#infoprodutos')}${area('Financeiro', 'Caixa, notas e a receber', '#financeiro')}${area('CRM', qt(x?.crm, 'conversa esperando você', 'conversas esperando você', 'Ninguém esperando você'), '#crm')}${area('Produtividade', 'Horas e valor por projeto', '#produtividade')}${area('Caixa de ideias', x?.caixa ? pl(x.caixa, 'ideia para olhar', 'ideias para olhar') : 'Mande áudio, texto ou print', '#caixa')}${area('Gravações', x?.gravou ? 'Hoje já está feito' : 'Uma ideia para gravar hoje', '#gravacoes')}</nav>
   ${x?.atalhos?.length ? `<nav class="ata" aria-label="Atalhos">${x.atalhos.map((a) => lig(a.link, a.titulo)).join('')}</nav>` : ''}
   <div class="cab"><h2>Minhas metas</h2></div><div class="mur">${(x?.metas || []).map(tMeta).join('')}<button class="me nova" data-meta="nova" ${x ? '' : 'disabled'}><span class="mi">+</span><b>Nova meta</b><small>Escreva ou mande um áudio</small></button></div></div>`;
 }
