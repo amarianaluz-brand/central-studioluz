@@ -51,3 +51,4 @@ i.s3,.s3{background:#CDB8E2}.sems .pr{padding:9px 0}.ata{display:flex;flex-wrap:
 .linhas{width:100%;display:block;margin:6px 0 10px}.linhas text{font:9.5px Poppins,Arial,sans-serif;fill:var(--ink2)}.linhas line{stroke:var(--linha)}.linhas .z{stroke:var(--ink2)}.linhas polyline{fill:none;stroke-width:2.4;stroke-linejoin:round}.linhas .c0{stroke:var(--roxo)}.linhas .c1{stroke:#A779D1;stroke-dasharray:5 4}.linhas .c2{stroke:var(--urg)}.pt{width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px;background:var(--roxo)}.pt.c1{background:#A779D1}.pt.c2{background:var(--urg)}.plano .cai{color:var(--urg)}.plano .li>b{white-space:nowrap}.plano .s{display:block}
 @media(max-width:760px){.linhas text{font-size:12px}}
 .salvo{font-weight:500;color:var(--ok);white-space:nowrap}.cp{display:block;margin-top:6px}
+.traf strong{white-space:normal!important}main>.cx .bt.p{display:inline-block;margin-top:12px}
